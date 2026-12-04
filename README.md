@@ -1,26 +1,29 @@
-# Aminium Studio (Android / Kivy)
+# میو پلنر (Mio Planner) — نسخه‌ی Kivy برای اندروید ۱۴ به بالا
 
-Same engine as the desktop app (scanner, Cloudflare deploy, panel, configs, QR) with a touch UI.
+## ساخت APK (روی اوبونتو یا WSL)
+```bash
+sudo apt update && sudo apt install -y git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config \
+     zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
+pip install --user buildozer cython==0.29.36
+cd mio_kivy
+buildozer android debug        # اولین بار حدود ۳۰ تا ۶۰ دقیقه طول می‌کشد
+# خروجی: bin/mioplanner-1.0.0-arm64-v8a-debug.apk
+adb install -r bin/*.apk
+```
 
-## Build the APK on GitHub
-1. `aminium-pages.zip` is already included next to `main.py` and is bundled into the APK (you can also pick another zip from the phone in step 3 > Advanced > Pick zip).
-2. Upload everything (including the hidden `.github` folder) to a new GitHub repo.
-3. Open the **Actions** tab -> *Build Android APK* (first build takes ~25-40 min).
-4. Download the artifact **AminiumStudio-apk**, unzip, install the `.apk`.
+## فونت
+برنامه با فونت DejaVu Sans (داخل `assets/fonts`) کار می‌کند و همه‌ی حروف فارسی را دارد.
+برای ظاهر زیباتر، فایل‌های `Vazirmatn-Regular.ttf` و `Vazirmatn-Bold.ttf` را در همان پوشه بگذار؛ خودکار انتخاب می‌شوند.
 
-## Notes
-- Token and settings are stored privately inside the app.
-- "Save all files + QR" writes to the app's folder and, when allowed, to `Download/AminiumStudio`.
-- Keep the app open (screen stays on) while scanning / building.
-- Desktop test: `pip install kivy requests qrcode certifi` then `python main.py`.
+## اجرا روی کامپیوتر برای تست
+```bash
+pip install kivy arabic-reshaper python-bidi==0.4.2
+python main.py
+python -m unittest discover tests
+```
 
-- Config name: set it in step 3 ("Config name") or change it later in step 4 ("Apply name"). Links look like `NAME-vless-IP-port`.
-
-## VPN tab
-- Every build saves its configs on the **VPN** tab; once configs exist the app opens on that tab.
-- *Real ping*: TLS + WebSocket upgrade through the config (with the Patt fragment when that switch is on). *TCP ping*: connect time.
-- *Patt disguise* turns every link into the Patt form (fp=unsafe, alpn=http/1.1, cs, fm). *Copy Xray JSON* gives a full Xray-core client config.
-- **Built-in VPN**: `java/.../AminiumVpnService.java` (Android VpnService) feeds the TUN device into Xray-core from `libv2ray.aar`
-  (downloaded by the workflow from the AndroidLibXrayLite releases). Connect asks for the VPN permission, the key icon appears.
-  The workflow prints the real libv2ray API (`javap`) - if Connect shows an error, send that text + the app log.
-- Local build needs `libs/libv2ray.aar`, a `p4a_src` checkout and `python3 tools/patch_p4a_manifest.py p4a_src` (the workflow does all of it).
+## ساختار
+- `main.py` — رابط کاربری Kivy (تقویم، اهداف، مالی، تنظیمات)
+- `core.py` — منطق بدون Kivy: تقویم شمسی، ذخیره‌سازی JSON، رنگ نوار هدف
+- `icon_rules.py` — قوانین تشخیص خودکار آیکون از متن برنامه
+- `assets/icons` — آیکون‌های PNG سفید که در برنامه رنگ می‌گیرند
