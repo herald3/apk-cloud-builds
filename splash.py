@@ -1,9 +1,9 @@
-"""لودینگ تمام‌صفحهٔ پزشکی هنگام شروع برنامه (قرص + نوار ضربان قلب)."""
+"""لودینگ تمام‌صفحهٔ پزشکی (نوار ضربان + قرص) که هنگام شروع برنامه نمایش داده می‌شود."""
 import os
 
 from kivy.animation import Animation
 from kivy.clock import Clock
-from kivy.graphics import Color, Line, Rectangle
+from kivy.graphics import Color, Ellipse, Line, RoundedRectangle, Rectangle
 from kivy.metrics import dp, sp
 from kivy.properties import NumericProperty
 from kivy.uix.floatlayout import FloatLayout
@@ -11,83 +11,88 @@ from kivy.uix.image import Image
 
 from widgets import FaLabel
 
+TEAL = (14 / 255., 124 / 255., 134 / 255., 1)
+WHITE = (1, 1, 1, 1)
 _HERE = os.path.dirname(os.path.abspath(__file__))
-RED = (200 / 255., 30 / 255., 45 / 255., 1)
-
-# نقاط نوار ضربان (x و y بین ۰ تا ۱)
-_ECG = [(0.0, .5), (.34, .5), (.40, .62), (.46, .40), (.52, 1.0), (.60, 0.0),
-        (.66, .5), (1.0, .5)]
+# شکل یک ضربان: (نسبت افقی, نسبت ارتفاع)
+_ECG = [(0, 0), (.30, 0), (.34, .25), (.38, 0), (.44, 0), (.47, -.35), (.50, 1),
+        (.54, -.6), (.57, 0), (.66, 0), (.72, .35), (.78, 0), (1, 0)]
 
 
-class MedSplash(FloatLayout):
-    progress = NumericProperty(0)
+class Splash(FloatLayout):
+    prog = NumericProperty(0)       # پیشرفت رسم نوار ضربان (۰ تا ۱)
 
-    def __init__(self, on_done=None, duration=2.4, **kw):
+    def __init__(self, min_time=2.2, **kw):
         super().__init__(**kw)
-        self.on_done = on_done
-        self.duration = duration
+        self._min_time = min_time
+        icon = os.path.join(_HERE, 'icon.png')
         with self.canvas.before:
-            Color(1, 1, 1, 1)
-            self._bg = Rectangle(pos=self.pos, size=self.size)
+            Color(*TEAL)
+            self._bg = Rectangle()
         with self.canvas:
-            Color(*RED)
-            self._ecg = Line(points=[], width=dp(2.4), cap='round', joint='round')
-
-        self.pill = Image(source=os.path.join(_HERE, 'assets', 'pill.png'),
-                          size_hint=(None, None), allow_stretch=True, keep_ratio=True)
-        self.add_widget(self.pill)
-        self.lbl = FaLabel(ftext='در حال بارگذاری…', halign='center', font_size=sp(16),
-                           color=RED, size_hint=(1, None), height=dp(36))
-        self.add_widget(self.lbl)
-
-        self.bind(pos=self._layout, size=self._layout, progress=self._draw_ecg)
-        self._layout()
-
-        # اجرای انیمیشن‌ها و بستن خودکار
-        a = Animation(progress=1, duration=self.duration * .8, t='in_out_quad')
-        a.start(self)
-        p = (Animation(opacity=.35, duration=.5) + Animation(opacity=1, duration=.5))
-        p.repeat = True
-        p.start(self.pill)
-        Clock.schedule_once(self._finish, self.duration)
+            Color(1, 1, 1, .25)
+            self._ring = Ellipse()
+            Color(*WHITE)
+            self._card = Ellipse()
+            Color(*WHITE)
+            self._ecg = Line(width=dp(2.2), cap='round', joint='round')
+        self.img = Image(source=icon if os.path.exists(icon) else '',
+                         size_hint=(None, None), allow_stretch=True)
+        self.add_widget(self.img)
+        self.title = FaLabel(ftext='یادآور دارو', halign='center', color=WHITE,
+                             font_size=sp(26), bold=True, size_hint=(1, None), height=dp(44))
+        self.sub = FaLabel(ftext='در حال آماده‌سازی…', halign='center',
+                           color=(1, 1, 1, .8), font_size=sp(14),
+                           size_hint=(1, None), height=dp(30))
+        self.add_widget(self.title)
+        self.add_widget(self.sub)
+        self.bind(pos=self._layout, size=self._layout, prog=self._layout)
 
     def _layout(self, *_):
-        self._bg.pos, self._bg.size = self.pos, self.size
-        h = min(self.height * .30, dp(220))
-        self.pill.size = (h * .45, h)
-        self.pill.center = (self.center_x, self.y + self.height * .62)
-        self.lbl.y = self.y + self.height * .22
-        self.lbl.x = self.x
-        self._draw_ecg()
-
-    def _draw_ecg(self, *_):
-        w = min(self.width * .72, dp(420))
-        ht = dp(70)
-        x0 = self.center_x - w / 2.
-        y0 = self.y + self.height * .38
+        x, y, w, h = self.x, self.y, self.width, self.height
+        self._bg.pos, self._bg.size = (x, y), (w, h)
+        r = min(w, h) * 0.24
+        cx, cy = x + w / 2., y + h * 0.60
+        self._ring.pos = (cx - r - dp(6), cy - r - dp(6))
+        self._ring.size = (2 * r + dp(12),) * 2
+        self._card.pos, self._card.size = (cx - r, cy - r), (2 * r, 2 * r)
+        s = r * 1.55
+        self.img.size = (s, s)
+        self.img.pos = (cx - s / 2., cy - s / 2.)
+        self.title.pos = (x, y + h * 0.36)
+        self.sub.pos = (x, y + h * 0.36 - dp(34))
+        # نوار ضربان
+        left, right = x + w * 0.13, x + w * 0.87
+        y0, amp = y + h * 0.47, h * 0.045
         pts = []
-        for x, y in _ECG:
-            if x > self.progress:
+        for fx, fy in _ECG:
+            if fx > self.prog:
                 break
-            pts += [x0 + x * w, y0 + (y - .5) * ht * 2]
+            pts += [left + (right - left) * fx, y0 + fy * amp]
+        if self.prog > 0 and pts:
+            # نقطهٔ انتهایی دقیقاً روی prog
+            for (ax, ay), (bx, by) in zip(_ECG, _ECG[1:]):
+                if ax <= self.prog < bx:
+                    t = (self.prog - ax) / (bx - ax)
+                    pts += [left + (right - left) * self.prog,
+                            y0 + (ay + (by - ay) * t) * amp]
+                    break
         self._ecg.points = pts if len(pts) >= 4 else []
 
-    def _finish(self, *_):
-        fade = Animation(opacity=0, duration=.35)
-        fade.bind(on_complete=self._remove)
-        fade.start(self)
+    def start(self, on_done=None):
+        self._on_done = on_done
+        anim = Animation(prog=1, duration=self._min_time * 0.85, t='linear')
+        anim.start(self)
+        Clock.schedule_once(self._fade, self._min_time)
 
-    def _remove(self, *_):
+    def _fade(self, *_):
+        a = Animation(opacity=0, duration=.45)
+        a.bind(on_complete=self._finish)
+        a.start(self)
+
+    def _finish(self, *_):
         if self.parent:
             self.parent.remove_widget(self)
-        if self.on_done:
-            self.on_done()
-
-    def on_touch_down(self, touch):
-        return True   # تا پایان لودینگ لمس به صفحهٔ زیرین نرسد
-
-    def on_touch_move(self, touch):
-        return True
-
-    def on_touch_up(self, touch):
-        return True
+        cb = getattr(self, '_on_done', None)
+        if cb:
+            cb()
