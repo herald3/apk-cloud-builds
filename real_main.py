@@ -7,7 +7,6 @@ from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.metrics import dp, sp
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.modalview import ModalView
 from kivy.uix.scrollview import ScrollView
@@ -18,7 +17,6 @@ from kivy.utils import platform
 import theme as T
 import logic as L
 import knowledge
-from splash import Splash
 from jalali import WEEKDAYS, fmt_dm, week_start
 from rtl import fa
 from widgets import (FaLabel, FaButton, FaParagraph, Cell, MedForm, StyleSwatch)
@@ -70,13 +68,7 @@ class MedTrackerApp(App):
         Window.bind(on_resize=lambda *_: self._size_list())
         self._size_list()
         self.refresh()
-        # لودینگ تمام‌صفحه روی برنامه؛ پس از انیمیشن خودش حذف می‌شود
-        wrapper = FloatLayout()
-        wrapper.add_widget(root)
-        self.splash = Splash()
-        wrapper.add_widget(self.splash)
-        Clock.schedule_once(lambda *_: self.splash.start(), 0)
-        return wrapper
+        return root
 
     def _size_list(self):
         self.list_box.width = max(dp(176), Window.width * 0.38)
