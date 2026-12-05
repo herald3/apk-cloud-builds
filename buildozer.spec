@@ -12,6 +12,13 @@ version = 1.0.0
 requirements = python3,kivy==2.3.0,arabic-reshaper,python-bidi==0.4.2,six,future
 
 orientation = portrait
+
+# app icon + loading (presplash) image
+icon.filename = %(source.dir)s/assets/brand/icon.png
+icon.adaptive_foreground.filename = %(source.dir)s/assets/brand/icon_fg.png
+icon.adaptive_background.filename = %(source.dir)s/assets/brand/icon_bg.png
+presplash.filename = %(source.dir)s/assets/brand/presplash.png
+android.presplash_color = #FFFFFF
 fullscreen = 0
 
 # --- Android 14 (API 34) and above ---
