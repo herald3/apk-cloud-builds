@@ -18,10 +18,10 @@ from kivy.utils import platform
 import theme as T
 import logic as L
 import knowledge
+from splash import Splash
 from jalali import WEEKDAYS, fmt_dm, week_start
 from rtl import fa
 from widgets import (FaLabel, FaButton, FaParagraph, Cell, MedForm, StyleSwatch)
-from splash import MedSplash
 
 Window.softinput_mode = 'below_target'
 
@@ -70,11 +70,13 @@ class MedTrackerApp(App):
         Window.bind(on_resize=lambda *_: self._size_list())
         self._size_list()
         self.refresh()
-        # لودینگ تمام‌صفحهٔ پزشکی روی کل برنامه
-        top = FloatLayout()
-        top.add_widget(root)
-        top.add_widget(MedSplash(size_hint=(1, 1)))
-        return top
+        # لودینگ تمام‌صفحه روی برنامه؛ پس از انیمیشن خودش حذف می‌شود
+        wrapper = FloatLayout()
+        wrapper.add_widget(root)
+        self.splash = Splash()
+        wrapper.add_widget(self.splash)
+        Clock.schedule_once(lambda *_: self.splash.start(), 0)
+        return wrapper
 
     def _size_list(self):
         self.list_box.width = max(dp(176), Window.width * 0.38)
