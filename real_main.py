@@ -9,6 +9,7 @@ import math
 import os
 import re
 
+from kivy.animation import Animation
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.text import LabelBase
@@ -17,6 +18,7 @@ from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
@@ -305,12 +307,16 @@ def vbox(spacing=8, padding=0, **kw):
 
 # ------------------------------------------------------------------ calendar cell
 class DayCell(ButtonBehavior, BoxLayout):
-    def __init__(self, iso, day_label, plans, stars, is_today, match, dim, **kw):
-        super().__init__(orientation="vertical", padding=dp(3), spacing=dp(1), **kw)
+    """One square day in the month grid."""
+
+    def __init__(self, iso, day_label, plans, stars, is_today, match, dim, selected=False, **kw):
+        super().__init__(orientation="vertical", padding=dp(2), spacing=0, **kw)
         self.iso = iso
-        fill = th("soft") if (is_today or match) else th("surface")
+        fill = th("soft") if (is_today or match or selected) else th("surface")
         if match:
             border, width = (.84, .16, .22, 1), dp(2.2)
+        elif selected:
+            border, width = th("strong"), dp(2.2)
         elif stars:
             border, width = th("strong"), dp(1 + stars * .9)      # deep green, thicker with more stars
         elif is_today:
@@ -324,9 +330,10 @@ class DayCell(ButtonBehavior, BoxLayout):
             self._ln = Line(rounded_rectangle=(0, 0, 10, 10, dp(8)), width=width)
         self.bind(pos=self._u, size=self._u)
 
-        top = BoxLayout(size_hint_y=None, height=dp(22))
-        num = Label(text=dg(day_label), font_size=sp(13), size_hint_x=None, width=dp(24),
-                    bold=bool(stars or match), color=(.84, .16, .22, 1) if match else (th("on_strong") if is_today else th("ink")))
+        top = BoxLayout(size_hint_y=None, height=dp(16))
+        num = Label(text=dg(day_label), font_size=sp(12), size_hint_x=None, width=dp(16),
+                    bold=bool(stars or match or selected),
+                    color=(.84, .16, .22, 1) if match else (th("on_strong") if is_today else th("ink")))
         if is_today and not match:
             with num.canvas.before:
                 Color(*th("strong"))
@@ -336,22 +343,27 @@ class DayCell(ButtonBehavior, BoxLayout):
         top.add_widget(Widget())
         for _ in range(stars):
             top.add_widget(Image(source=icon_src("ui_star_fill"), color=(.96, .71, 0, 1),
-                                 size_hint=(None, 1), width=dp(9), fit_mode="contain"))
+                                 size_hint=(None, 1), width=dp(7), fit_mode="contain"))
         self.add_widget(top)
 
-        row = BoxLayout(spacing=dp(2))
+        # three equal slots for the plan icons (a "+n" goes in the last slot when there are more)
+        row = BoxLayout(spacing=dp(1))
         shown = []
         for p in plans:
             k = icon_of(p)
             if k not in shown:
                 shown.append(k)
-        for k in shown[:3]:
-            row.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1),
-                                 width=dp(16), fit_mode="contain"))
-        if len(plans) > 3 or len(shown) > 3:
-            row.add_widget(Label(text=dg("+%d" % (len(plans) - 3)) if len(plans) > 3 else "",
-                                 font_size=sp(9), color=th("muted"), size_hint_x=None, width=dp(16)))
-        row.add_widget(Widget())
+        if len(shown) > 3:
+            extra = len(shown) - 2
+            shown = shown[:2]
+        else:
+            extra = 0
+        for k in shown:
+            row.add_widget(Image(source=icon_src(k), color=icon_color(k), fit_mode="contain"))
+        if extra:
+            row.add_widget(Label(text=dg("+%d" % extra), font_size=sp(9), bold=True, color=th("muted")))
+        for _ in range(3 - len(shown) - (1 if extra else 0)):
+            row.add_widget(Widget())
         self.add_widget(row)
         if dim:
             self.opacity = .35
@@ -361,12 +373,100 @@ class DayCell(ButtonBehavior, BoxLayout):
         self._ln.rounded_rectangle = (self.x + dp(.5), self.y + dp(.5), self.width - dp(1), self.height - dp(1), dp(8))
 
     def _ud(self, w, *a):
-        self._dot.pos, self._dot.size = w.pos, w.size
+        s_ = min(w.width, w.height)
+        self._dot.pos = (w.center_x - s_ / 2.0, w.center_y - s_ / 2.0)
+        self._dot.size = (s_, s_)
+
+
+# ------------------------------------------------------------------ loading screen (animated paw prints)
+class PawLoader(FloatLayout):
+    """White loading page. Paw prints walk up the screen one by one;
+    only the last few steps stay visible, the older ones fade away."""
+
+    N = 6            # paw slots on the path (same zig-zag as the loading picture)
+    TRAIL = 4        # how many steps stay on screen
+    STEP = .42       # seconds per step
+    # vertical position of each paw in the picture, top -> bottom (0..1)
+    YS = (0.109, 0.265, 0.428, 0.587, 0.734, 0.883)
+
+    def __init__(self, on_done=None, min_secs=3.2, **kw):
+        super().__init__(**kw)
+        self._on_done = on_done
+        self._n = 0
+        self._finished = False
+        with self.canvas.before:
+            Color(1, 1, 1, 1)
+            self._bg = Rectangle(pos=self.pos, size=self.size)
+        self.paws = []
+        for s_ in range(self.N):
+            p_idx = self.N - 1 - s_                      # step 0 = bottom paw of the picture
+            left = (p_idx % 2 == 0)
+            img = Image(source=os.path.join(ASSETS, "brand", "paw_l.png" if left else "paw_r.png"),
+                        size_hint=(None, None), opacity=0, fit_mode="contain")
+            img._p = p_idx
+            self.paws.append(img)
+            self.add_widget(img)
+        self.bind(pos=self._layout, size=self._layout)
+        self._layout()
+        self._ev = Clock.schedule_interval(self._step, self.STEP)
+        Clock.schedule_once(self._step, 0.25)
+        Clock.schedule_once(self.finish, min_secs)
+
+    def _layout(self, *a):
+        self._bg.pos, self._bg.size = self.pos, self.size
+        W, H = self.size
+        pw = min(W * .15, dp(70))
+        area_h = min(H * .62, W * 1.5)
+        top = self.y + (H + area_h) / 2.0 + H * .02          # y of the top of the walking area
+        lo, hi = self.YS[0], self.YS[-1]
+        for img in self.paws:
+            p = img._p
+            f = (self.YS[p] - lo) / (hi - lo)               # 0 at the top paw, 1 at the bottom paw
+            cx = self.x + W / 2.0 + (-1 if p % 2 == 0 else 1) * W * .075
+            cy = top - f * area_h
+            tw, th_ = img.texture_size if img.texture else (1, 1)
+            ph = pw * (th_ / float(tw)) if tw else pw
+            img.size = (pw, ph)
+            img.center = (cx, cy)
+
+    def _step(self, *a):
+        if self._finished:
+            return
+        paw = self.paws[self._n % self.N]
+        Animation.cancel_all(paw)
+        paw.opacity = 0
+        Animation(opacity=1, d=.18).start(paw)
+        old = self._n - self.TRAIL                          # the step that just fell out of the trail
+        if old >= 0:
+            o = self.paws[old % self.N]
+            Animation.cancel_all(o)
+            Animation(opacity=0, d=.35).start(o)
+        self._n += 1
+        self._layout()                                      # textures are loaded by now: fix paw sizes
+
+    def finish(self, *a):
+        if self._finished:
+            return
+        self._finished = True
+        self._ev.cancel()
+        anim = Animation(opacity=0, d=.35)
+        anim.bind(on_complete=lambda *_: self._remove())
+        anim.start(self)
+
+    def _remove(self):
+        if self.parent:
+            self.parent.remove_widget(self)
+        if self._on_done:
+            self._on_done()
+
+    def on_touch_down(self, touch):                         # block taps while loading
+        return True
 
 
 # ------------------------------------------------------------------ app
 class MioApp(App):
     title = "Mio Planner"
+    icon = os.path.join(ASSETS, "brand", "icon.png")
 
     def build(self):
         Window.softinput_mode = "below_target"          # keep the focused field above the keyboard
@@ -378,6 +478,7 @@ class MioApp(App):
         self.vy, self.vm = core.view_of(t, self.lang)
         self.tab = "cal"
         self.filter = None
+        self.sel_iso = None
         self.month_open = False
         self.modals = []
         self.armed = {}
@@ -385,7 +486,11 @@ class MioApp(App):
         Window.bind(on_keyboard=self.on_key)
         self.root_box.bind(on_touch_down=self.on_root_touch)
         self.rebuild()
-        return self.root_box
+        self.stage = FloatLayout()
+        self.stage.add_widget(self.root_box)
+        self.loader = PawLoader()
+        self.stage.add_widget(self.loader)
+        return self.stage
 
     # ---- lifecycle
     def on_pause(self):
@@ -447,8 +552,14 @@ class MioApp(App):
         self.refresh()
 
     def refresh(self):
+        keep = None
+        old = getattr(self, "cal_sv", None)
+        if self.tab == "cal" and old is not None and old.parent is not None:
+            keep = old.scroll_y
         self.body.clear_widgets()
         self.body.add_widget({"cal": self.make_calendar, "goals": self.make_goals, "fin": self.make_finance}[self.tab]())
+        if keep is not None and self.tab == "cal":
+            Clock.schedule_once(lambda *_: setattr(self.cal_sv, "scroll_y", keep), 0)
 
     # ---------------------------------------------------------------- top bar + nav
     def make_top(self):
@@ -508,7 +619,16 @@ class MioApp(App):
 
     def after_month_change(self):
         self.filter = None
+        self.sel_iso = None
         self.rebuild()
+
+    def ensure_sel(self):
+        """Selected day must be inside the shown month: today if possible, else the 1st."""
+        a, b = self.month_range()
+        if not self.sel_iso or not (a <= self.sel_iso < b):
+            t = core.today().isoformat()
+            self.sel_iso = t if a <= t < b else a
+        return self.sel_iso
 
     def make_nav(self):
         nav = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(6))
@@ -533,6 +653,7 @@ class MioApp(App):
     # ---------------------------------------------------------------- calendar
     def make_calendar(self):
         mi = self.mi()
+        sel = self.ensure_sel()
         root = Card(orientation="vertical", padding=dp(8), spacing=dp(4))
         # header: month + year, and today's MM/DD in the display calendar
         head = BoxLayout(size_hint_y=None, height=dp(34), spacing=dp(8))
@@ -540,14 +661,23 @@ class MioApp(App):
         head.add_widget(lbl(core.short_md(core.today(), self.lang), 14, True, self.th["muted"], size_hint_x=None, width=dp(60)))
         root.add_widget(head)
 
-        dow = GridLayout(cols=7, size_hint_y=None, height=dp(20))
+        dow = GridLayout(cols=7, size_hint_y=None, height=dp(20), spacing=dp(4))
         for w in core.WEEKDAYS["fa" if self.lang == "fa" else "en"]:
             dow.add_widget(Label(text=fx(w), font_size=sp(11), bold=True, color=self.th["muted"]))
         root.add_widget(dow)
 
         total = mi["offset"] + mi["days"]
         rows = int(math.ceil(total / 7.0))
-        grid = GridLayout(cols=7, rows=rows, spacing=dp(4))
+        # square cells: row height always equals the column width
+        grid = GridLayout(cols=7, spacing=dp(4), size_hint_y=None, row_force_default=True)
+
+        def fit(*_):
+            cell = max(dp(20), (grid.width - 6 * grid.spacing[0]) / 7.0)
+            grid.row_default_height = cell
+            grid.height = rows * cell + (rows - 1) * grid.spacing[1]
+        grid.bind(width=fit)
+        fit()
+
         used = {}
         matches = []
         tiso = core.today().isoformat()
@@ -566,13 +696,23 @@ class MioApp(App):
             if hit:
                 matches.append(dg(n))
             cell = DayCell(iso, n, plans, self.D["marks"].get(iso, 0), iso == tiso, hit,
-                           bool(self.filter) and not hit)
-            cell.bind(on_release=lambda w: self.open_day(w.iso))
+                           bool(self.filter) and not hit, selected=(iso == sel))
+            cell.bind(on_release=lambda w: self.tap_day(w.iso))
             grid.add_widget(cell)
         self.grid = grid
-        root.add_widget(grid)
         if self.filter and self.filter not in used:
             self.filter = None
+
+        # grid + the chosen day's plans scroll together (small screens still reach every plan)
+        inner = vbox(8)
+        inner.add_widget(grid)
+        tasks = self.make_day_tasks(sel)
+        inner.add_widget(tasks)
+        self.tasks_box = tasks
+        sv = ScrollView(do_scroll_x=False, bar_width=dp(3))
+        sv.add_widget(inner)
+        root.add_widget(sv)
+        self.cal_sv = sv
 
         # filter dock: only icons used this month
         dock_box = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(66 if self.filter else 48))
@@ -596,6 +736,56 @@ class MioApp(App):
         self.cal_root = root
         return root
 
+    def tap_day(self, iso):
+        """First tap selects the day (its plans show under the grid); tapping it again opens the editor."""
+        if iso == self.sel_iso:
+            self.open_day(iso)
+        else:
+            self.sel_iso = iso
+            self.refresh()
+
+    def make_day_tasks(self, iso):
+        """The empty space under the square grid: the selected day's plans."""
+        d = dt.date.fromisoformat(iso)
+        plans = self.store.plans_on(iso)
+        box = vbox(6)
+        wd = core.WEEKDAYS["fa" if self.lang == "fa" else "en"]
+        idx = (d.weekday() + 2) % 7 if self.lang == "fa" else d.weekday()
+        h = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(6))
+        col = BoxLayout(orientation="vertical")
+        col.add_widget(lbl("%s · %s" % (wd[idx], core.fmt_date(d, self.lang, False)), 16, True))
+        col.add_widget(lbl(tr("plans_n", len(plans)) if plans else tr("no_plans"), 11, color=self.th["muted"]))
+        h.add_widget(col)
+        h.add_widget(icon_btn("ui_plus", self.th["on_strong"], 38, bg=self.th["strong"], border=self.th["strong"],
+                              on_release=lambda: self.open_day(iso)))
+        box.add_widget(h)
+        for p in plans:
+            box.add_widget(self.task_row(p, iso))
+        return box
+
+    def task_row(self, p, iso):
+        k = icon_of(p)
+        done = bool(p.get("done"))
+        c = CardBtn(size_hint_y=None, height=dp(48), padding=dp(6), spacing=dp(8), radius=10)
+        c.add_widget(icon_btn("ui_check", self.th["on_strong"] if done else self.th["surface"], 32,
+                              bg=self.th["strong"] if done else self.th["surface"],
+                              border=self.th["strong"] if done else self.th["line"],
+                              on_release=lambda: self.toggle_plan(p), pad=5))
+        c.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1), width=dp(24), fit_mode="contain"))
+        mid = BoxLayout(orientation="vertical")
+        mid.add_widget(lbl(p["title"], 14, True, self.th["muted"] if done else self.th["ink"]))
+        meta = " · ".join(x for x in (dg(p.get("time") or ""), p.get("note") or "") if x)
+        if meta:
+            mid.add_widget(lbl(meta, 11, color=self.th["muted"]))
+        c.add_widget(mid)
+        c.bind(on_release=lambda *_: self.open_day(iso))
+        return c
+
+    def toggle_plan(self, p):
+        p["done"] = not p.get("done")
+        self.store.save()
+        self.refresh()
+
     def toggle_filter(self, k):
         self.filter = None if self.filter == k else k
         self.refresh()
@@ -607,6 +797,9 @@ class MioApp(App):
                 if isinstance(c, DayCell) and c.collide_point(*touch.pos):
                     return False
             if self.dock_box.collide_point(*touch.pos):
+                return False
+            tb = getattr(self, "tasks_box", None)
+            if tb is not None and tb.parent is not None and tb.collide_point(*touch.pos):
                 return False
             Clock.schedule_once(lambda *_: self.clear_filter(), 0)
         return False
@@ -859,6 +1052,7 @@ class MioApp(App):
                 self.store.save_settings()
                 self.vy, self.vm = core.view_of(core.today(), code)
                 self.filter = None
+                self.sel_iso = None
                 m.dismiss()
                 self.rebuild()
         sp_.bind(text=set_lang)
