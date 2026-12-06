@@ -20,6 +20,14 @@ class CoreTests(unittest.TestCase):
         for text, want in cases.items():
             self.assertEqual(icon_rules.detect(text), want, text)
 
+    def test_pick_selected(self):
+        a, t = dt.date(2026, 12, 1), dt.date(2026, 12, 6)
+        self.assertEqual(core.pick_selected("2026-12-20", a, 31, t), "2026-12-20")   # kept
+        self.assertEqual(core.pick_selected("2026-11-02", a, 31, t), "2026-12-06")   # other month -> today
+        self.assertEqual(core.pick_selected(None, a, 31, t), "2026-12-06")
+        b = dt.date(2027, 1, 1)
+        self.assertEqual(core.pick_selected("2026-12-06", b, 31, t), "2027-01-01")   # today not inside -> the 1st
+
     def test_store(self):
         d = tempfile.mkdtemp()
         s = core.Store(d)
