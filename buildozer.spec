@@ -4,7 +4,7 @@ title = Mio Planner
 package.name = mioplanner
 package.domain = org.mio
 source.dir = .
-source.include_exts = py,png,jpg,ttf,json,md
+source.include_exts = py,png,ttf,json,md
 source.exclude_dirs = tests,bin,.buildozer
 version = 1.0.0
 
@@ -12,9 +12,6 @@ version = 1.0.0
 requirements = python3,kivy==2.3.0,arabic-reshaper,python-bidi==0.4.2,six,future
 
 orientation = portrait
-icon.filename = %(source.dir)s/assets/icon.png
-presplash.filename = %(source.dir)s/assets/loading.png
-android.presplash_color = #FFFFFF
 fullscreen = 0
 
 # --- Android 14 (API 34) and above ---
