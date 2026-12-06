@@ -35,47 +35,19 @@ jobs:
         run: |
           source /tmp/annot.sh
           run_logged 'sudo apt-get update && sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev build-essential ccache'
-      - name: Install Buildozer (stable)
+      - name: Install Buildozer (latest)
         run: |
           source /tmp/annot.sh
-          run_logged 'python -m pip install --upgrade pip && pip install "buildozer==1.5.0" "cython>=3.0.8,<3.1" setuptools virtualenv'
-      - name: Preinstall Android SDK build-tools
-        run: |
-          source /tmp/annot.sh
-          run_logged '
-            SDK=$HOME/.buildozer/android/platform/android-sdk
-            mkdir -p $SDK && cd $SDK
-            wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmd.zip
-            unzip -q cmd.zip && rm cmd.zip
-            mv cmdline-tools tools
-            yes | $SDK/tools/bin/sdkmanager --sdk_root=$SDK --licenses > /dev/null || true
-            $SDK/tools/bin/sdkmanager --sdk_root=$SDK "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          '
+          run_logged 'python -m pip install --upgrade pip && pip install "git+https://github.com/kivy/buildozer.git" "cython==0.29.36" setuptools virtualenv'
       - name: Prepare native parts (only if the project has prebuild.py)
         run: |
           source /tmp/annot.sh
           if [ -f prebuild.py ]; then run_logged 'python prebuild.py'; else echo "no prebuild.py - skipped"; fi
       - name: Build APK
         run: |
+          source /tmp/annot.sh
           grep -q accept_sdk_license buildozer.spec || sed -i '/^\[app\]/a android.accept_sdk_license = True' buildozer.spec
-          grep -q skip_update buildozer.spec || sed -i '/^\[app\]/a android.skip_update = True' buildozer.spec
-          set +e
-          yes | buildozer -v android debug > /tmp/build_full.log 2>&1
-          rc=$?
-          echo "exit code: $rc"
-          echo "=== ERROR LINES ==="
-          grep -n -i -E "error|exception|traceback|not found|failed|unable|aidl|build-tools" /tmp/build_full.log | grep -v "system-images" | head -60 | sed 's/%/%25/g' > /tmp/errs.txt
-          cat /tmp/errs.txt
-          t=$(awk '{printf "%s%%0A", $0}' /tmp/errs.txt)
-          [ "$rc" -ne 0 ] && echo "::error title=BUILD_ERRORS::${t}"
-          exit $rc
-      - name: Upload full build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: /tmp/build_full.log
-          if-no-files-found: ignore
+          run_logged 'yes | buildozer -v android debug'
       - name: Check APK contents
         continue-on-error: true
         run: |
