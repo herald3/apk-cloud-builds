@@ -12,11 +12,13 @@ import re
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.text import LabelBase
+from kivy.animation import Animation
 from kivy.core.window import Window
 from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
@@ -305,30 +307,32 @@ def vbox(spacing=8, padding=0, **kw):
 
 # ------------------------------------------------------------------ calendar cell
 class DayCell(ButtonBehavior, BoxLayout):
+    """A square day tile: day number, up to 3 tiny icons, importance stars as border + mini stars."""
     def __init__(self, iso, day_label, plans, stars, is_today, match, dim, selected=False, **kw):
-        super().__init__(orientation="vertical", padding=dp(3), spacing=dp(1), **kw)
+        super().__init__(orientation="vertical", padding=dp(2), spacing=dp(1), **kw)
         self.iso = iso
         fill = th("soft") if (is_today or match or selected) else th("surface")
         if match:
             border, width = (.84, .16, .22, 1), dp(2.2)
+        elif selected:
+            border, width = th("accent"), dp(2.2)
         elif stars:
             border, width = th("strong"), dp(1 + stars * .9)      # deep green, thicker with more stars
-        elif selected:
-            border, width = th("strong"), dp(1.6)
         elif is_today:
             border, width = th("accent"), dp(1.3)
         else:
             border, width = th("line"), dp(1)
         with self.canvas.before:
             Color(*fill)
-            self._bg = RoundedRectangle(radius=[dp(8)])
+            self._bg = RoundedRectangle(radius=[dp(7)])
             Color(*border)
-            self._ln = Line(rounded_rectangle=(0, 0, 10, 10, dp(8)), width=width)
+            self._ln = Line(rounded_rectangle=(0, 0, 10, 10, dp(7)), width=width)
         self.bind(pos=self._u, size=self._u)
 
-        top = BoxLayout(size_hint_y=None, height=dp(20))
-        num = Label(text=dg(day_label), font_size=sp(13), size_hint_x=None, width=dp(18),
-                    bold=bool(stars or match), color=(.84, .16, .22, 1) if match else (th("on_strong") if is_today else th("ink")))
+        top = BoxLayout(size_hint_y=None, height=dp(18))
+        num = Label(text=dg(day_label), font_size=sp(11), size_hint_x=None, width=dp(17),
+                    bold=bool(stars or match or selected),
+                    color=(.84, .16, .22, 1) if match else (th("on_strong") if is_today else th("ink")))
         if is_today and not match:
             with num.canvas.before:
                 Color(*th("strong"))
@@ -338,7 +342,7 @@ class DayCell(ButtonBehavior, BoxLayout):
         top.add_widget(Widget())
         for _ in range(stars):
             top.add_widget(Image(source=icon_src("ui_star_fill"), color=(.96, .71, 0, 1),
-                                 size_hint=(None, 1), width=dp(7), fit_mode="contain"))
+                                 size_hint=(None, 1), width=dp(6), fit_mode="contain"))
         self.add_widget(top)
 
         row = BoxLayout(spacing=dp(1))
@@ -347,12 +351,13 @@ class DayCell(ButtonBehavior, BoxLayout):
             k = icon_of(p)
             if k not in shown:
                 shown.append(k)
-        for k in shown[:3]:
+        many = len(shown) > 3
+        for k in shown[:2 if many else 3]:
             row.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1),
-                                 width=dp(12), fit_mode="contain"))
-        if len(plans) > 3 or len(shown) > 3:
-            row.add_widget(Label(text=dg("+%d" % (len(plans) - 3)) if len(plans) > 3 else "",
-                                 font_size=sp(9), color=th("muted"), size_hint_x=None, width=dp(12)))
+                                 width=dp(11), fit_mode="contain"))
+        if many:
+            row.add_widget(Label(text=dg("+%d" % (len(plans) - 2)), font_size=sp(8), color=th("muted"),
+                                 size_hint_x=None, width=dp(12)))
         row.add_widget(Widget())
         self.add_widget(row)
         if dim:
@@ -360,16 +365,82 @@ class DayCell(ButtonBehavior, BoxLayout):
 
     def _u(self, *a):
         self._bg.pos, self._bg.size = self.pos, self.size
-        self._ln.rounded_rectangle = (self.x + dp(.5), self.y + dp(.5), self.width - dp(1), self.height - dp(1), dp(8))
+        self._ln.rounded_rectangle = (self.x + dp(.5), self.y + dp(.5), self.width - dp(1), self.height - dp(1), dp(7))
 
     def _ud(self, w, *a):
-        self._dot.pos, self._dot.size = w.pos, w.size
+        d = min(w.width, w.height)
+        self._dot.size = (d, d)
+        self._dot.pos = (w.center_x - d / 2, w.center_y - d / 2)
+
+
+# ------------------------------------------------------------------ loading screen
+# Footprints of the loading.jpg artwork: (center_x, center_y, width, height) in its 736x736 pixels.
+# They walk upward (toes point up), so the bottom print appears first.
+PAWS = [(393, 652, 50, 53), (345, 541, 51, 52), (383, 433, 51, 52),
+        (344, 315, 50, 53), (390, 196, 48, 53), (342, 82, 51, 50)]
+PAW_STEP = 0.34          # seconds between two footprints
+PAW_TRAIL = 2            # how many footprints stay visible; older ones fade away
+
+
+class Splash(FloatLayout):
+    """Full-screen white overlay: footprints appear one by one, the earlier ones vanish."""
+    def __init__(self, on_done=None, **kw):
+        super().__init__(size_hint=(1, 1), **kw)
+        self.on_done = on_done
+        self.paws = []
+        with self.canvas.before:
+            Color(1, 1, 1, 1)
+            self._bg = Rectangle(pos=self.pos, size=self.size)
+        self.bind(pos=self._layout, size=self._layout)
+        for i in range(len(PAWS)):
+            im = Image(source=os.path.join(ASSETS, "paws", "paw%d.png" % (6 - i)), size_hint=(None, None),
+                       fit_mode="contain", opacity=0)
+            self.paws.append(im)
+            self.add_widget(im)
+        self._layout()
+        for k in range(len(self.paws)):
+            Clock.schedule_once(lambda dt_, k=k: self._step(k), .25 + k * PAW_STEP)
+        Clock.schedule_once(lambda dt_: self._finish(), .25 + len(self.paws) * PAW_STEP + .45)
+
+    def _layout(self, *a):
+        self._bg.pos, self._bg.size = self.pos, self.size
+        sc = self.height / 736.0
+        for im, (cx, cy, w, h) in zip(self.paws, PAWS):
+            im.size = (w * sc, h * sc)
+            im.center_x = self.center_x + (cx - 368) * sc
+            im.center_y = self.top - cy * sc
+
+    def _step(self, k):
+        Animation(opacity=1, d=.16).start(self.paws[k])
+        if k - PAW_TRAIL >= 0:
+            Animation(opacity=0, d=.30).start(self.paws[k - PAW_TRAIL])
+
+    def _finish(self):
+        for im in self.paws:
+            Animation(opacity=0, d=.25).start(im)
+        a = Animation(opacity=0, d=.35)
+        a.bind(on_complete=lambda *_: self._remove())
+        a.start(self)
+
+    def _remove(self):
+        if self.parent:
+            self.parent.remove_widget(self)
+        if self.on_done:
+            self.on_done()
+
+    def on_touch_down(self, touch):          # block taps while loading
+        return True
+
+    def on_touch_move(self, touch):
+        return True
+
+    def on_touch_up(self, touch):
+        return True
 
 
 # ------------------------------------------------------------------ app
 class MioApp(App):
     title = "Mio Planner"
-    icon = os.path.join(ASSETS, "icon.png")
 
     def build(self):
         Window.softinput_mode = "below_target"          # keep the focused field above the keyboard
@@ -381,7 +452,7 @@ class MioApp(App):
         self.vy, self.vm = core.view_of(t, self.lang)
         self.tab = "cal"
         self.filter = None
-        self.sel = None
+        self.sel_iso = None                              # day shown in the panel under the calendar
         self.month_open = False
         self.modals = []
         self.armed = {}
@@ -389,7 +460,13 @@ class MioApp(App):
         Window.bind(on_keyboard=self.on_key)
         self.root_box.bind(on_touch_down=self.on_root_touch)
         self.rebuild()
-        return self.root_box
+        host = FloatLayout()
+        host.add_widget(self.root_box)
+        try:
+            host.add_widget(Splash())                    # loading screen on top; removes itself
+        except Exception:
+            pass                                         # never let the splash block the app
+        return host
 
     # ---- lifecycle
     def on_pause(self):
@@ -544,7 +621,7 @@ class MioApp(App):
         head.add_widget(lbl(core.short_md(core.today(), self.lang), 14, True, self.th["muted"], size_hint_x=None, width=dp(60)))
         root.add_widget(head)
 
-        dow = GridLayout(cols=7, size_hint_y=None, height=dp(20))
+        dow = GridLayout(cols=7, size_hint_y=None, height=dp(20), spacing=dp(4))
         for w in core.WEEKDAYS["fa" if self.lang == "fa" else "en"]:
             dow.add_widget(Label(text=fx(w), font_size=sp(11), bold=True, color=self.th["muted"]))
         root.add_widget(dow)
@@ -553,19 +630,9 @@ class MioApp(App):
         rows = int(math.ceil(total / 7.0))
         gap = dp(4)
         grid = GridLayout(cols=7, rows=rows, spacing=gap, size_hint_y=None)
-
-        def fit(*_):                                   # square day cells
-            side = max(0, (grid.width - gap * 6) / 7.0)
-            grid.row_force_default = True
-            grid.row_default_height = side
-            grid.height = rows * side + gap * (rows - 1)
-        grid.bind(width=fit)
-        fit()
-        a0 = mi["start"].isoformat()
-        b0 = (mi["start"] + dt.timedelta(days=mi["days"])).isoformat()
-        if not (self.sel and a0 <= self.sel < b0):
-            tdy = core.today().isoformat()
-            self.sel = tdy if a0 <= tdy < b0 else a0
+        # squares: every row is as tall as a column is wide
+        grid.bind(width=lambda w, v: setattr(w, "height", rows * ((v - 6 * gap) / 7.0) + (rows - 1) * gap))
+        self.sel_iso = core.pick_selected(self.sel_iso, mi["start"], mi["days"], core.today())
         used = {}
         matches = []
         tiso = core.today().isoformat()
@@ -584,14 +651,14 @@ class MioApp(App):
             if hit:
                 matches.append(dg(n))
             cell = DayCell(iso, n, plans, self.D["marks"].get(iso, 0), iso == tiso, hit,
-                           bool(self.filter) and not hit, selected=(iso == self.sel))
-            cell.bind(on_release=lambda w: self.open_day(w.iso))
+                           bool(self.filter) and not hit, selected=(iso == self.sel_iso))
+            cell.bind(on_release=lambda w: self.pick_day(w.iso))
             grid.add_widget(cell)
         self.grid = grid
         root.add_widget(grid)
-        root.add_widget(self.make_day_panel(self.sel))
         if self.filter and self.filter not in used:
             self.filter = None
+        root.add_widget(self.make_day_panel())           # fills the space the square days freed
 
         # filter dock: only icons used this month
         dock_box = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(66 if self.filter else 48))
@@ -615,35 +682,6 @@ class MioApp(App):
         self.cal_root = root
         return root
 
-    def make_day_panel(self, iso):
-        """Plans of the selected day, written under the calendar grid."""
-        d = dt.date.fromisoformat(iso)
-        wd = core.WEEKDAYS["fa" if self.lang == "fa" else "en"]
-        idx = (d.weekday() + 2) % 7 if self.lang == "fa" else d.weekday()
-        panel = Card(orientation="vertical", padding=dp(8), spacing=dp(4), bg=self.th["soft"], radius=10)
-        panel.add_widget(lbl("%s · %s" % (wd[idx], core.fmt_date(d, self.lang)), 14, True,
-                             self.th["strong"], height=dp(22)))
-        lst = vbox(2)
-        plans = self.store.plans_on(iso)
-        if not plans:
-            lst.add_widget(lbl(tr("no_plans"), 13, color=self.th["muted"], height=dp(26)))
-        for p in plans:
-            k = icon_of(p)
-            r = BoxLayout(size_hint_y=None, height=dp(26), spacing=dp(6))
-            r.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1),
-                               width=dp(18), fit_mode="contain"))
-            tm = dg(p.get("time") or "")
-            if tm:
-                r.add_widget(lbl(tm, 12, True, self.th["muted"], size_hint_x=None, width=dp(42)))
-            col = self.th["muted"] if p.get("done") else self.th["ink"]
-            r.add_widget(lbl(p["title"], 14, not p.get("done"), col))
-            if p.get("done"):
-                r.add_widget(Image(source=icon_src("ui_check"), color=self.th["strong"],
-                                   size_hint=(None, 1), width=dp(16), fit_mode="contain"))
-            lst.add_widget(r)
-        panel.add_widget(v_scroll(lst))
-        return panel
-
     def toggle_filter(self, k):
         self.filter = None if self.filter == k else k
         self.refresh()
@@ -664,11 +702,59 @@ class MioApp(App):
             self.filter = None
             self.refresh()
 
+    def pick_day(self, iso):
+        """First tap selects the day (its plans show under the calendar); tapping it again opens the editor."""
+        if iso == self.sel_iso:
+            self.open_day(iso)
+        else:
+            self.sel_iso = iso
+            self.refresh()
+
+    def make_day_panel(self):
+        iso = self.sel_iso
+        d = dt.date.fromisoformat(iso)
+        plans = self.store.plans_on(iso)
+        panel = Card(orientation="vertical", padding=dp(8), spacing=dp(4), bg=self.th["soft"], radius=12)
+        head = BoxLayout(size_hint_y=None, height=dp(34), spacing=dp(6))
+        wd = core.WEEKDAYS["fa" if self.lang == "fa" else "en"]
+        idx = (d.weekday() + 2) % 7 if self.lang == "fa" else d.weekday()
+        head.add_widget(lbl("%s · %s" % (wd[idx], core.fmt_date(d, self.lang)), 15, True))
+        head.add_widget(icon_btn("ui_plus", size=34, on_release=lambda: self.open_day(iso), pad=7))
+        panel.add_widget(head)
+        lst = vbox(4)
+        if not plans:
+            lst.add_widget(lbl(tr("no_plans"), 13, color=self.th["muted"], height=dp(30)))
+        for p in plans:
+            lst.add_widget(self.panel_row(p))
+        panel.add_widget(v_scroll(lst))
+        return panel
+
+    def panel_row(self, p):
+        k = icon_of(p)
+        done = bool(p.get("done"))
+        c = Card(size_hint_y=None, height=dp(44), padding=dp(5), spacing=dp(6), radius=10)
+        chk = icon_btn("ui_check", self.th["on_strong"] if done else self.th["surface"], 30,
+                       bg=self.th["strong"] if done else self.th["surface"],
+                       border=self.th["strong"] if done else self.th["line"],
+                       on_release=lambda: self.toggle_plan(p), pad=4)
+        c.add_widget(chk)
+        c.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1), width=dp(22), fit_mode="contain"))
+        mid = BoxLayout(orientation="vertical")
+        mid.add_widget(lbl(p["title"], 14, True, self.th["muted"] if done else self.th["ink"]))
+        meta = " · ".join(x for x in (dg(p.get("time") or ""), p.get("note") or "") if x)
+        if meta:
+            mid.add_widget(lbl(meta, 10, color=self.th["muted"]))
+        c.add_widget(mid)
+        return c
+
+    def toggle_plan(self, p):
+        p["done"] = not p.get("done")
+        self.store.save()
+        self.refresh()
+
     # ---------------------------------------------------------------- day popup
     def open_day(self, iso):
-        self.sel = iso
         DayPopup(iso).open()
-        Clock.schedule_once(lambda *_: self.refresh() if self.tab == "cal" else None, 0)
 
     # ---------------------------------------------------------------- goals
     def make_goals(self):
