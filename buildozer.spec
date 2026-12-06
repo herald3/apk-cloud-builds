@@ -12,6 +12,8 @@ version = 1.0.0
 requirements = python3,kivy==2.3.0,arabic-reshaper,python-bidi==0.4.2,six,future
 
 orientation = portrait
+icon.filename = assets/icon.png
+presplash.filename = assets/loading.png
 fullscreen = 0
 
 # --- Android 14 (API 34) and above ---
