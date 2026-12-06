@@ -305,16 +305,14 @@ def vbox(spacing=8, padding=0, **kw):
 
 # ------------------------------------------------------------------ calendar cell
 class DayCell(ButtonBehavior, BoxLayout):
-    def __init__(self, iso, day_label, plans, stars, is_today, match, dim, selected=False, **kw):
+    def __init__(self, iso, day_label, plans, stars, is_today, match, dim, **kw):
         super().__init__(orientation="vertical", padding=dp(3), spacing=dp(1), **kw)
         self.iso = iso
-        fill = th("soft") if (is_today or match or selected) else th("surface")
+        fill = th("soft") if (is_today or match) else th("surface")
         if match:
             border, width = (.84, .16, .22, 1), dp(2.2)
         elif stars:
             border, width = th("strong"), dp(1 + stars * .9)      # deep green, thicker with more stars
-        elif selected:
-            border, width = th("strong"), dp(1.6)
         elif is_today:
             border, width = th("accent"), dp(1.3)
         else:
@@ -326,8 +324,8 @@ class DayCell(ButtonBehavior, BoxLayout):
             self._ln = Line(rounded_rectangle=(0, 0, 10, 10, dp(8)), width=width)
         self.bind(pos=self._u, size=self._u)
 
-        top = BoxLayout(size_hint_y=None, height=dp(20))
-        num = Label(text=dg(day_label), font_size=sp(13), size_hint_x=None, width=dp(18),
+        top = BoxLayout(size_hint_y=None, height=dp(22))
+        num = Label(text=dg(day_label), font_size=sp(13), size_hint_x=None, width=dp(24),
                     bold=bool(stars or match), color=(.84, .16, .22, 1) if match else (th("on_strong") if is_today else th("ink")))
         if is_today and not match:
             with num.canvas.before:
@@ -338,10 +336,10 @@ class DayCell(ButtonBehavior, BoxLayout):
         top.add_widget(Widget())
         for _ in range(stars):
             top.add_widget(Image(source=icon_src("ui_star_fill"), color=(.96, .71, 0, 1),
-                                 size_hint=(None, 1), width=dp(7), fit_mode="contain"))
+                                 size_hint=(None, 1), width=dp(9), fit_mode="contain"))
         self.add_widget(top)
 
-        row = BoxLayout(spacing=dp(1))
+        row = BoxLayout(spacing=dp(2))
         shown = []
         for p in plans:
             k = icon_of(p)
@@ -349,10 +347,10 @@ class DayCell(ButtonBehavior, BoxLayout):
                 shown.append(k)
         for k in shown[:3]:
             row.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1),
-                                 width=dp(12), fit_mode="contain"))
+                                 width=dp(16), fit_mode="contain"))
         if len(plans) > 3 or len(shown) > 3:
             row.add_widget(Label(text=dg("+%d" % (len(plans) - 3)) if len(plans) > 3 else "",
-                                 font_size=sp(9), color=th("muted"), size_hint_x=None, width=dp(12)))
+                                 font_size=sp(9), color=th("muted"), size_hint_x=None, width=dp(16)))
         row.add_widget(Widget())
         self.add_widget(row)
         if dim:
@@ -369,7 +367,6 @@ class DayCell(ButtonBehavior, BoxLayout):
 # ------------------------------------------------------------------ app
 class MioApp(App):
     title = "Mio Planner"
-    icon = os.path.join(ASSETS, "icon.png")
 
     def build(self):
         Window.softinput_mode = "below_target"          # keep the focused field above the keyboard
@@ -381,7 +378,6 @@ class MioApp(App):
         self.vy, self.vm = core.view_of(t, self.lang)
         self.tab = "cal"
         self.filter = None
-        self.sel = None
         self.month_open = False
         self.modals = []
         self.armed = {}
@@ -551,21 +547,7 @@ class MioApp(App):
 
         total = mi["offset"] + mi["days"]
         rows = int(math.ceil(total / 7.0))
-        gap = dp(4)
-        grid = GridLayout(cols=7, rows=rows, spacing=gap, size_hint_y=None)
-
-        def fit(*_):                                   # square day cells
-            side = max(0, (grid.width - gap * 6) / 7.0)
-            grid.row_force_default = True
-            grid.row_default_height = side
-            grid.height = rows * side + gap * (rows - 1)
-        grid.bind(width=fit)
-        fit()
-        a0 = mi["start"].isoformat()
-        b0 = (mi["start"] + dt.timedelta(days=mi["days"])).isoformat()
-        if not (self.sel and a0 <= self.sel < b0):
-            tdy = core.today().isoformat()
-            self.sel = tdy if a0 <= tdy < b0 else a0
+        grid = GridLayout(cols=7, rows=rows, spacing=dp(4))
         used = {}
         matches = []
         tiso = core.today().isoformat()
@@ -584,12 +566,11 @@ class MioApp(App):
             if hit:
                 matches.append(dg(n))
             cell = DayCell(iso, n, plans, self.D["marks"].get(iso, 0), iso == tiso, hit,
-                           bool(self.filter) and not hit, selected=(iso == self.sel))
+                           bool(self.filter) and not hit)
             cell.bind(on_release=lambda w: self.open_day(w.iso))
             grid.add_widget(cell)
         self.grid = grid
         root.add_widget(grid)
-        root.add_widget(self.make_day_panel(self.sel))
         if self.filter and self.filter not in used:
             self.filter = None
 
@@ -615,35 +596,6 @@ class MioApp(App):
         self.cal_root = root
         return root
 
-    def make_day_panel(self, iso):
-        """Plans of the selected day, written under the calendar grid."""
-        d = dt.date.fromisoformat(iso)
-        wd = core.WEEKDAYS["fa" if self.lang == "fa" else "en"]
-        idx = (d.weekday() + 2) % 7 if self.lang == "fa" else d.weekday()
-        panel = Card(orientation="vertical", padding=dp(8), spacing=dp(4), bg=self.th["soft"], radius=10)
-        panel.add_widget(lbl("%s · %s" % (wd[idx], core.fmt_date(d, self.lang)), 14, True,
-                             self.th["strong"], height=dp(22)))
-        lst = vbox(2)
-        plans = self.store.plans_on(iso)
-        if not plans:
-            lst.add_widget(lbl(tr("no_plans"), 13, color=self.th["muted"], height=dp(26)))
-        for p in plans:
-            k = icon_of(p)
-            r = BoxLayout(size_hint_y=None, height=dp(26), spacing=dp(6))
-            r.add_widget(Image(source=icon_src(k), color=icon_color(k), size_hint=(None, 1),
-                               width=dp(18), fit_mode="contain"))
-            tm = dg(p.get("time") or "")
-            if tm:
-                r.add_widget(lbl(tm, 12, True, self.th["muted"], size_hint_x=None, width=dp(42)))
-            col = self.th["muted"] if p.get("done") else self.th["ink"]
-            r.add_widget(lbl(p["title"], 14, not p.get("done"), col))
-            if p.get("done"):
-                r.add_widget(Image(source=icon_src("ui_check"), color=self.th["strong"],
-                                   size_hint=(None, 1), width=dp(16), fit_mode="contain"))
-            lst.add_widget(r)
-        panel.add_widget(v_scroll(lst))
-        return panel
-
     def toggle_filter(self, k):
         self.filter = None if self.filter == k else k
         self.refresh()
@@ -666,9 +618,7 @@ class MioApp(App):
 
     # ---------------------------------------------------------------- day popup
     def open_day(self, iso):
-        self.sel = iso
         DayPopup(iso).open()
-        Clock.schedule_once(lambda *_: self.refresh() if self.tab == "cal" else None, 0)
 
     # ---------------------------------------------------------------- goals
     def make_goals(self):
