@@ -156,6 +156,18 @@ def goal_rgb(pct):
     return r, g, b
 
 
+def pick_selected(sel_iso, start, days, today_d):
+    """Which day is selected for a displayed month: keep it if it is inside, else today, else the 1st."""
+    end = start + dt.timedelta(days=days)
+    for cand in (sel_iso, today_d.isoformat(), start.isoformat()):
+        try:
+            if cand and start <= dt.date.fromisoformat(cand) < end:
+                return cand
+        except ValueError:
+            continue
+    return start.isoformat()
+
+
 def theme(hue, dark):
     """Return a dict of RGBA tuples derived from the chosen hue."""
     def hsl(h, s, l):
