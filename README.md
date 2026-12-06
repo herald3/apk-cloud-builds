@@ -27,3 +27,7 @@ python -m unittest discover tests
 - `core.py` — منطق بدون Kivy: تقویم شمسی، ذخیره‌سازی JSON، رنگ نوار هدف
 - `icon_rules.py` — قوانین تشخیص خودکار آیکون از متن برنامه
 - `assets/icons` — آیکون‌های PNG سفید که در برنامه رنگ می‌گیرند
+
+## آیکون و لودینگ
+- `assets/icon*.png` آیکون برنامه (معمولی + adaptive) و صفحه‌ی شروع اندروید
+- `assets/paws/paw1..6.png` ردپاهای صفحه‌ی لودینگ تمام‌صفحه (در `main.py` بخش `PAWS`)
