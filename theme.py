@@ -21,3 +21,7 @@ STOP = hx('#B3261E')          # توقف / پایان دوره
 LATE = hx('#A85A08')
 BLACK = (0, 0, 0, 1)
 WHITE = (1, 1, 1, 1)
+GREEN = hx('#1F8A4C')         # دکمهٔ ثبت
+TODAY = hx('#FFE9A0')         # ردیف امروز (حداکثر پررنگی چشمک)
+TODAY_EDGE = hx('#E59A00')
+SCRIM = (0, 0, 0, .45)
