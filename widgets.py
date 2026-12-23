@@ -1,38 +1,66 @@
-"""ویجت‌های راست‌به‌چپ، خانهٔ جدول و فرم دارو."""
+"""ویجت‌های پایه: متن فارسی، دکمه، آیکن‌های رسم‌شده، ورودی‌ها و خانهٔ جدول."""
 import math
-import datetime as dt
 
-from kivy.graphics import Color, Rectangle, Line, Mesh
+from kivy.core.text import Label as CoreLabel
+from kivy.graphics import (Color, Rectangle, RoundedRectangle, Line, Mesh, Ellipse,
+                           PushMatrix, PopMatrix, Rotate)
 from kivy.metrics import dp, sp
-from kivy.properties import StringProperty, BooleanProperty, ListProperty
+from kivy.properties import StringProperty, BooleanProperty, NumericProperty
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
 from kivy.uix.floatlayout import FloatLayout
-from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.modalview import ModalView
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
-import theme as T
-from rtl import fa, FONT, wrap_lines
+import i18n
 import logic as L
-from jalali import WEEKDAYS
+import theme as T
+from rtl import sh, font, font_for, align, wrap_lines, has_arabic
 
 
-# ---------------------------------------------------------------- متن فارسی
+def paint(widget, color, radius=0, border=None, bw=1.0):
+    """پس‌زمینهٔ ثابت (گرد اختیاری) پشت ویجت."""
+    ln = None
+    with widget.canvas.before:
+        Color(*color)
+        shape = (RoundedRectangle(pos=widget.pos, size=widget.size, radius=[radius])
+                 if radius else Rectangle(pos=widget.pos, size=widget.size))
+        if border:
+            Color(*border)
+            if radius:
+                ln = Line(rounded_rectangle=(widget.x, widget.y, widget.width, widget.height, radius),
+                          width=bw)
+            else:
+                ln = Line(rectangle=(widget.x, widget.y, widget.width, widget.height), width=bw)
+
+    def upd(*_):
+        shape.pos, shape.size = widget.pos, widget.size
+        if ln is not None:
+            if radius:
+                ln.rounded_rectangle = (widget.x, widget.y, widget.width, widget.height, radius)
+            else:
+                ln.rectangle = (widget.x, widget.y, widget.width, widget.height)
+    widget.bind(pos=upd, size=upd)
+    return shape
+
+
+def text_w(ftext, size=None, bold=False, name=None):
+    cl = CoreLabel(font_name=name or font_for(ftext), font_size=size or sp(14), bold=bold)
+    return cl.get_extents(sh(ftext))[0]
+
+
+# ---------------------------------------------------------------- متن
 class FaLabel(Label):
-    """Label فارسی: متن منطقی را در ftext بدهید."""
+    """برچسب دوزبانه: متن منطقی را در ftext بدهید."""
     ftext = StringProperty('')
 
     def __init__(self, **kw):
-        kw.setdefault('font_name', FONT)
-        kw.setdefault('halign', 'right')
+        kw.setdefault('halign', align())
         kw.setdefault('valign', 'middle')
         kw.setdefault('color', T.INK)
         kw.setdefault('font_size', sp(14))
+        kw.setdefault('font_name', font())
         super().__init__(**kw)
         self.bind(size=self._ts, ftext=self._upd)
         self._ts()
@@ -42,19 +70,20 @@ class FaLabel(Label):
         self.text_size = (self.width, self.height)
 
     def _upd(self, *a):
-        self.text = fa(self.ftext)
+        self.font_name = font_for(self.ftext)
+        self.text = sh(self.ftext)
 
 
 class FaParagraph(Label):
-    """پاراگراف چندخطی فارسی (هر خط جدا شکل‌دهی می‌شود)."""
+    """پاراگراف چندخطی (هر خط جدا شکل‌دهی می‌شود)."""
     ftext = StringProperty('')
 
     def __init__(self, **kw):
-        kw.setdefault('font_name', FONT)
-        kw.setdefault('halign', 'right')
+        kw.setdefault('halign', align())
         kw.setdefault('valign', 'top')
         kw.setdefault('color', T.INK)
-        kw.setdefault('font_size', sp(14))
+        kw.setdefault('font_size', sp(13))
+        kw.setdefault('font_name', font())
         kw.setdefault('size_hint_y', None)
         super().__init__(**kw)
         self.bind(width=self._upd, ftext=self._upd)
@@ -63,86 +92,370 @@ class FaParagraph(Label):
     def _upd(self, *a):
         w = max(self.width - dp(4), 50)
         lines = wrap_lines(self.ftext, w, self.font_name, self.font_size)
-        self.text = '\n'.join(fa(l) for l in lines)
+        self.text = '\n'.join(sh(l) for l in lines)
         self.text_size = (self.width, None)
         self.texture_update()
-        self.height = max(self.texture_size[1], dp(20)) + dp(6)
+        self.height = max(self.texture_size[1], dp(18)) + dp(4)
 
 
-class FaButton(Button):
+class Btn(ButtonBehavior, Label):
+    """دکمهٔ گرد تخت. selected=True رنگ انتخاب می‌گیرد. fit=True عرض را با متن تنظیم می‌کند."""
     ftext = StringProperty('')
-
-    def __init__(self, **kw):
-        kw.setdefault('font_name', FONT)
-        kw.setdefault('background_normal', '')
-        kw.setdefault('background_down', '')
-        kw.setdefault('background_color', T.SURF2)
-        kw.setdefault('color', T.INK)
-        kw.setdefault('font_size', sp(14))
-        super().__init__(**kw)
-        self.bind(ftext=self._upd)
-        self._upd()
-
-    def _upd(self, *a):
-        self.text = fa(self.ftext)
-
-
-class SelBtn(FaButton):
     selected = BooleanProperty(False)
 
-    def __init__(self, **kw):
+    def __init__(self, ftext='', bg=None, fg=None, sel_bg=None, radius=None,
+                 fit=False, pad=dp(14), **kw):
+        kw.setdefault('halign', 'center')
+        kw.setdefault('valign', 'middle')
+        kw.setdefault('font_size', sp(14))
+        kw.setdefault('font_name', font())
+        kw.setdefault('color', fg or T.INK)
         super().__init__(**kw)
-        self.bind(selected=self._sel)
-        self._sel()
+        self.bg = bg or T.SURF2
+        self.sel_bg = sel_bg or T.ACCENT
+        self.radius = dp(10) if radius is None else radius
+        self.fit, self.pad = fit, pad
+        self.ftext = ftext
+        self.bind(size=self._ts, pos=self._draw, ftext=self._upd,
+                  selected=self._draw, state=self._draw)
+        self._ts()
+        self._upd()
 
-    def _sel(self, *a):
-        self.background_color = T.ACCENT if self.selected else T.SURF2
+    def _ts(self, *a):
+        self.text_size = (self.width, self.height)
+        self._draw()
+
+    def _upd(self, *a):
+        self.font_name = font_for(self.ftext)
+        self.text = sh(self.ftext)
+        if self.fit:
+            self.width = text_w(self.ftext, self.font_size, self.bold, self.font_name) + 2 * self.pad
+
+    def _draw(self, *a):
+        self.canvas.before.clear()
+        col = self.sel_bg if self.selected else self.bg
+        if self.state == 'down':
+            col = tuple(max(0, c - .08) for c in col[:3]) + (col[3],)
+        with self.canvas.before:
+            Color(*col)
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[self.radius])
+            Color(*(T.ACCENT_EDGE if self.selected else T.LINE_STRONG))
+            Line(rounded_rectangle=(self.x, self.y, self.width, self.height, self.radius),
+                 width=dp(1.4) if self.selected else 1)
 
 
+def primary_btn(ftext, **kw):
+    kw.setdefault('bg', T.GREEN)
+    kw.setdefault('fg', T.WHITE)
+    kw.setdefault('bold', True)
+    return Btn(ftext, **kw)
+
+
+# ---------------------------------------------------------------- آیکن‌های رسم‌شده
+class IconBtn(ButtonBehavior, Widget):
+    """آیکن‌های pencil, trash, close, tick, play, up, down, chev_down, chev_up, chev_l, chev_r"""
+
+    def __init__(self, kind, color=None, box=None, **kw):
+        kw.setdefault('size_hint', (None, None))
+        kw.setdefault('size', (dp(34), dp(34)))
+        super().__init__(**kw)
+        self.kind, self.color, self.box = kind, color or T.INK, box
+        self.bind(pos=self.draw, size=self.draw, state=self.draw)
+        self.draw()
+
+    def draw(self, *a):
+        self.canvas.clear()
+        cx, cy = self.center_x, self.center_y
+        s = min(self.width, self.height) * 0.28
+        k = self.kind
+        with self.canvas:
+            if self.box:
+                Color(*(self.box if self.state == 'normal' else T.LINE))
+                RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(8)])
+            Color(*self.color)
+            w = dp(1.7)
+            if k == 'pencil':
+                Line(points=[cx - s, cy - s, cx - s, cy - s * .35, cx + s * .5, cy + s * 1.2,
+                             cx + s * 1.1, cy + s * .6, cx - s * .45, cy - s, cx - s, cy - s], width=w)
+                Line(points=[cx + s * .1, cy + s * .8, cx + s * .7, cy + s * .2], width=w)
+            elif k == 'trash':
+                Line(points=[cx - s * 1.1, cy + s * .7, cx + s * 1.1, cy + s * .7], width=w)
+                Line(points=[cx - s * .35, cy + s * .7, cx - s * .35, cy + s * 1.1,
+                             cx + s * .35, cy + s * 1.1, cx + s * .35, cy + s * .7], width=w)
+                Line(points=[cx - s * .8, cy + s * .7, cx - s * .6, cy - s * 1.1,
+                             cx + s * .6, cy - s * 1.1, cx + s * .8, cy + s * .7], width=w)
+            elif k == 'close':
+                Line(points=[cx - s, cy - s, cx + s, cy + s], width=dp(2))
+                Line(points=[cx - s, cy + s, cx + s, cy - s], width=dp(2))
+            elif k == 'tick':
+                Line(points=[cx - s * 1.1, cy, cx - s * .3, cy - s * .8, cx + s * 1.2, cy + s * .9],
+                     width=dp(2.2))
+            elif k == 'play':
+                Mesh(vertices=[cx - s * .6, cy - s, 0, 0, cx - s * .6, cy + s, 0, 0,
+                               cx + s, cy, 0, 0], indices=[0, 1, 2], mode='triangle_fan')
+            elif k in ('up', 'down'):
+                d = 1 if k == 'up' else -1
+                Mesh(vertices=[cx - s, cy - d * s * .5, 0, 0, cx + s, cy - d * s * .5, 0, 0,
+                               cx, cy + d * s * .7, 0, 0], indices=[0, 1, 2], mode='triangle_fan')
+            elif k in ('chev_down', 'chev_up'):
+                d = -1 if k == 'chev_down' else 1
+                Line(points=[cx - s, cy - d * s * .5, cx, cy + d * s * .5, cx + s, cy - d * s * .5],
+                     width=dp(2))
+            elif k in ('chev_l', 'chev_r'):
+                d = -1 if k == 'chev_l' else 1
+                Line(points=[cx - d * s * .5, cy - s, cx + d * s * .5, cy, cx - d * s * .5, cy + s],
+                     width=dp(2))
+
+
+class Switch(ButtonBehavior, Widget):
+    active = BooleanProperty(False)
+
+    def __init__(self, **kw):
+        kw.setdefault('size_hint', (None, None))
+        kw.setdefault('size', (dp(54), dp(30)))
+        super().__init__(**kw)
+        self.bind(pos=self.draw, size=self.draw, active=self.draw)
+        self.draw()
+
+    def draw(self, *a):
+        self.canvas.clear()
+        with self.canvas:
+            Color(*(T.GREEN if self.active else T.LINE_STRONG))
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[self.height / 2])
+            Color(*T.WHITE)
+            r = self.height / 2 - dp(3)
+            on_right = self.active if i18n.LANG == 'en' else not self.active
+            cx = self.right - self.height / 2 if on_right else self.x + self.height / 2
+            Ellipse(pos=(cx - r, self.center_y - r), size=(2 * r, 2 * r))
+
+    def on_release(self):
+        self.active = not self.active
+
+
+class DoseIcon(Widget):
+    def __init__(self, dose, **kw):
+        kw.setdefault('size_hint', (None, None))
+        kw.setdefault('size', (dp(20), dp(20)))
+        super().__init__(**kw)
+        self.dose = dose
+        self.bind(pos=self.draw, size=self.draw)
+        self.draw()
+
+    def draw(self, *a):
+        self.canvas.clear()
+        cx, cy = self.center_x, self.center_y
+        r = min(self.width, self.height) / 2 - dp(2)
+        if r <= 2:
+            return
+        with self.canvas:
+            Color(*T.INK)
+            Line(circle=(cx, cy, r), width=dp(1.3))
+            if self.dose in ('half', 'three'):
+                Line(points=[cx, cy - r, cx, cy + r], width=dp(1.1))
+            if self.dose == 'three':
+                Line(points=[cx - r, cy, cx + r, cy], width=dp(1.1))
+
+
+class SwatchBtn(ButtonBehavior, Widget):
+    """نمونهٔ کوچک هاشور/سیاه/رنگ برای راهنما و انتخاب سبک."""
+
+    def __init__(self, kind, selected=False, **kw):
+        kw.setdefault('size_hint', (None, None))
+        kw.setdefault('size', (dp(26), dp(22)))
+        super().__init__(**kw)
+        self.kind, self.selected = kind, selected
+        self.bind(pos=self.draw, size=self.draw)
+        self.draw()
+
+    def draw(self, *a):
+        self.canvas.clear()
+        x, y, w, h = self.x, self.y, self.width, self.height
+        with self.canvas:
+            fill = {'taken': T.TAKEN, 'stop': T.STOP}.get(self.kind, T.SURF if self.kind != 'open' else T.ACCENT)
+            Color(*fill)
+            Rectangle(pos=(x, y), size=(w, h))
+            if self.kind == 'solid':
+                Color(*T.BLACK)
+                Rectangle(pos=(x + 2, y + 2), size=(w - 4, h - 4))
+            elif self.kind == 'hatch':
+                Color(*T.BLACK)
+                hatch(x + 2, y + 2, w - 4, h - 4, dp(3))
+            Color(*(T.LATE if self.kind == 'late' else (T.ACCENT_EDGE if self.selected else T.LINE_STRONG)))
+            if self.kind == 'late':
+                Line(rectangle=(x, y, w, h), width=1.2, dash_length=dp(3), dash_offset=dp(2))
+            else:
+                Line(rectangle=(x, y, w, h), width=dp(2) if self.selected else 1)
+
+
+class VTab(ButtonBehavior, Widget):
+    """نوار عمودی با متن چرخیده (پایین به بالا)."""
+    ftext = StringProperty('')
+
+    def __init__(self, ftext, **kw):
+        super().__init__(**kw)
+        self.ftext = ftext
+        self.bind(pos=self.draw, size=self.draw, state=self.draw, ftext=self.draw)
+        self.draw()
+
+    def draw(self, *a):
+        self.canvas.clear()
+        if self.width < 4 or self.height < 4:
+            return
+        cl = CoreLabel(text=sh(self.ftext), font_name=font(), font_size=sp(17), bold=True)
+        cl.refresh()
+        tex = cl.texture
+        with self.canvas:
+            Color(*(T.TAKEN if self.state == 'down' else T.ACCENT))
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(10)])
+            Color(*T.ACCENT_EDGE)
+            Line(rounded_rectangle=(self.x, self.y, self.width, self.height, dp(10)), width=1.2)
+            if tex:
+                PushMatrix()
+                Rotate(angle=90, origin=self.center)
+                Color(*T.INK)
+                tw, th = tex.size
+                Rectangle(texture=tex, size=(tw, th),
+                          pos=(self.center_x - tw / 2, self.center_y - th / 2))
+                PopMatrix()
+
+
+# ---------------------------------------------------------------- ورودی‌ها
 class FaInput(FloatLayout):
-    """ورودی متن فارسی: TextInput شفاف + Label شکل‌داده‌شده روی آن."""
+    """ورودی متن (فارسی یا لاتین): TextInput شفاف + Label شکل‌داده‌شده روی آن."""
     value = StringProperty('')
 
-    def __init__(self, hint='', **kw):
+    def __init__(self, hint='', maxlen=60, **kw):
         kw.setdefault('size_hint_y', None)
         kw.setdefault('height', dp(44))
         super().__init__(**kw)
         self.hint = hint
-        self.ti = TextInput(multiline=False, font_name=FONT, font_size=sp(15),
+        self.ti = TextInput(multiline=False, font_name=font_fa_or_main(), font_size=sp(15),
                             foreground_color=(0, 0, 0, 0), cursor_color=T.INK,
                             background_normal='', background_active='',
                             background_color=T.SURF2, padding=[dp(10), dp(11)],
-                            size_hint=(1, 1), pos_hint={'x': 0, 'y': 0})
+                            write_tab=False, size_hint=(1, 1), pos_hint={'x': 0, 'y': 0})
+        self.ti.input_filter = lambda s, u: s
+        self.maxlen = maxlen
         self.lbl = FaLabel(size_hint=(1, 1), pos_hint={'x': 0, 'y': 0},
                            font_size=sp(15), padding=(dp(10), 0))
         self.add_widget(self.ti)
         self.add_widget(self.lbl)
         self.ti.bind(text=self._t)
-        self.bind(value=self._v)
         self._t()
 
+    @property
+    def text(self):
+        return self.ti.text
+
+    @text.setter
+    def text(self, v):
+        self.ti.text = v
+
     def _t(self, *a):
+        if len(self.ti.text) > self.maxlen:
+            self.ti.text = self.ti.text[:self.maxlen]
+            return
         self.value = self.ti.text
         if self.ti.text:
             self.lbl.color = T.INK
             self.lbl.ftext = self.ti.text
+            self.lbl.halign = 'right' if has_arabic(self.ti.text) else align() if i18n.LANG == 'en' else 'right'
         else:
             self.lbl.color = T.MUTED
+            self.lbl.halign = align()
             self.lbl.ftext = self.hint
 
-    def _v(self, *a):
-        if self.ti.text != self.value:
-            self.ti.text = self.value
+
+def font_fa_or_main():
+    return font()
 
 
-def _latin_filter(substring, from_undo):
-    tbl = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
-    return ''.join(c for c in substring.translate(tbl) if c.isdigit() or c == ':')
+class NumField(TextInput):
+    """عدد/ساعت لاتین (کیبورد عددی)؛ مقدار را با callback می‌دهد."""
+
+    def __init__(self, hint='', allow_colon=False, width=dp(84), on_value=None, maxlen=5, **kw):
+        kw.setdefault('multiline', False)
+        kw.setdefault('size_hint', (None, None))
+        kw.setdefault('size', (width, dp(36)))
+        kw.setdefault('halign', 'center')
+        kw.setdefault('background_normal', '')
+        kw.setdefault('background_active', '')
+        kw.setdefault('background_color', T.SURF2)
+        kw.setdefault('font_size', sp(15))
+        kw.setdefault('padding', [dp(6), dp(8)])
+        kw.setdefault('input_type', 'number' if not allow_colon else 'text')
+        kw.setdefault('hint_text', hint)
+        kw.setdefault('font_name', 'Roboto')
+        super().__init__(**kw)
+        self.allow_colon, self.on_value, self.maxlen = allow_colon, on_value, maxlen
+
+    def insert_text(self, substring, from_undo=False):
+        tbl = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
+        s = ''.join(c for c in substring.translate(tbl) if c.isdigit() or (self.allow_colon and c == ':'))
+        s = s[:max(0, self.maxlen - len(self.text))]
+        return super().insert_text(s, from_undo=from_undo)
 
 
-# ---------------------------------------------------------------- هاشور
+class TimeField(BoxLayout):
+    """ساعت HH:MM اختیاری با دکمهٔ پاک‌کردن."""
+
+    def __init__(self, value, on_change, **kw):
+        kw.setdefault('size_hint', (None, None))
+        kw.setdefault('size', (dp(130), dp(36)))
+        kw.setdefault('spacing', dp(4))
+        super().__init__(**kw)
+        self.on_change = on_change
+        self.val = value or ''
+        self.nf = NumField(hint=i18n.t('time_hint').replace('۰', '0').replace('۸', '8'),
+                           allow_colon=True, width=dp(88))
+        self.nf.text = self.val
+        self.nf.bind(focus=self._focus, on_text_validate=lambda *_: self._commit(True))
+        self.nf.bind(text=self._typing)
+        self.clear_btn = IconBtn('close', color=T.MUTED, size=(dp(30), dp(36)))
+        self.clear_btn.bind(on_release=self._clear)
+        for w in rl_widgets([self.nf, self.clear_btn]):
+            self.add_widget(w)
+        self.clear_btn.opacity = 1 if self.val else 0
+        self.clear_btn.disabled = not self.val
+
+    def _typing(self, _w, text):
+        if len(text) >= 4 and L.norm_time(text) and len(text) == 5:
+            self._commit(False)
+
+    def _focus(self, _w, f):
+        if not f:
+            self._commit(True)
+
+    def _commit(self, fix):
+        v = L.norm_time(self.nf.text)
+        if self.nf.text and not v:
+            if fix:
+                self.nf.text = self.val
+            return
+        if fix and v != self.nf.text:
+            self.nf.text = v
+        if v != self.val:
+            self.val = v
+            self.clear_btn.opacity = 1 if v else 0
+            self.clear_btn.disabled = not v
+            self.on_change(v)
+
+    def _clear(self, *a):
+        self.nf.text = ''
+        self.val = ''
+        self.clear_btn.opacity = 0
+        self.clear_btn.disabled = True
+        self.on_change('')
+
+
+def rl_widgets(items):
+    from rtl import rl
+    return rl(items)
+
+
+# ---------------------------------------------------------------- هاشور و خانهٔ جدول
 def hatch(x, y, w, h, step=None):
-    """هاشور مورّب ریز، دقیقاً داخل مستطیل بریده می‌شود (تک‌خط، بدون نقطه‌چین)."""
+    """هاشور مورّب ریز، داخل مستطیل بریده می‌شود (تک‌خط)."""
     step = step or dp(4)
     verts, idx = [], []
     c = -h
@@ -165,82 +478,89 @@ def paint_off(x, y, w, h, style):
         Rectangle(pos=(x, y), size=(w, h))
     else:
         hatch(x, y, w, h)
-        # Mesh هنگام ساخت به canvas جاری اضافه می‌شود
 
 
-class StyleSwatch(ButtonBehavior, Widget):
-    """نمونهٔ کوچک هاشور/سیاه برای انتخاب سبک روزهای بدون مصرف."""
-
-    def __init__(self, style, store, on_pick, **kw):
-        kw.setdefault('size_hint', (None, None))
-        kw.setdefault('size', (dp(28), dp(28)))
-        super().__init__(**kw)
-        self.style, self.store, self.on_pick = style, store, on_pick
-        self.bind(pos=self.draw, size=self.draw)
-        self.draw()
-
-    def draw(self, *a):
-        self.canvas.clear()
-        x, y, w, h = self.x, self.y, self.width, self.height
-        with self.canvas:
-            Color(*T.SURF)
-            Rectangle(pos=(x, y), size=(w, h))
-            Color(*T.BLACK)
-            if self.style == 'solid':
-                Rectangle(pos=(x + 3, y + 3), size=(w - 6, h - 6))
-            else:
-                hatch(x + 3, y + 3, w - 6, h - 6, dp(3))
-            sel = self.store.settings.get('off') == self.style
-            Color(*(T.ACCENT_EDGE if sel else T.LINE_STRONG))
-            Line(rectangle=(x, y, w, h), width=dp(2) if sel else 1)
-
-    def on_release(self):
-        self.on_pick(self.style)
+def slot_grid(n):
+    return n if n <= 3 else (2 if n == 4 else 3)
 
 
-# ---------------------------------------------------------------- خانهٔ جدول
 def slot_rects(x, y, w, h, n):
-    """مستطیل هر نوبت؛ نوبت اول سمت راست (RTL)."""
-    cols = n if n <= 4 else 4
+    """مستطیل هر نوبت؛ نوبت اول سمت شروع (راست در فارسی، چپ در English)."""
+    cols = slot_grid(n)
     rows = math.ceil(n / cols)
-    sw, sh = w / cols, h / rows
+    sw, sh_ = w / cols, h / rows
     out = []
     for i in range(n):
         r, c = divmod(i, cols)
-        c = cols - 1 - c
-        out.append((x + c * sw, y + h - (r + 1) * sh, sw, sh))
+        if i18n.LANG == 'fa':
+            c = cols - 1 - c
+        out.append((x + c * sw, y + h - (r + 1) * sh_, sw, sh_))
     return out
 
 
 def dose_parts(dose, rect):
-    """-> (قسمت‌های قابل مصرف, قسمت‌های خالی/هاشور)"""
+    """-> (بخش‌های قابل مصرف, بخش‌های خالی/هاشور). بخش مصرف از سمت شروع."""
     x, y, w, h = rect
-    if dose == 'whole':
+    if dose == 'full':
         return [rect], []
-    if dose == 'half':   # نیمهٔ راست مصرف، نیمهٔ چپ هاشور/سیاه
-        hw = w / 2
-        return [(x + hw, y, hw, h)], [(x, y, hw, h)]
-    hw, hh = w / 2, h / 2   # سه‌چهارم: چهار بخش مثل علامت +، یکی خالی
-    return ([(x + hw, y + hh, hw, hh), (x, y + hh, hw, hh), (x + hw, y, hw, hh)],
-            [(x, y, hw, hh)])
+    fa = i18n.LANG == 'fa'
+    hw, hh = w / 2, h / 2
+    xs, xe = (x + hw, x) if fa else (x, x + hw)     # نیمهٔ شروع / نیمهٔ پایان
+    if dose == 'half':
+        return [(xs, y, hw, h)], [(xe, y, hw, h)]
+    return ([(xs, y + hh, hw, hh), (xe, y + hh, hw, hh), (xs, y, hw, hh)],
+            [(xe, y, hw, hh)])
+
+
+_tex_cache = {}
+
+
+def label_tex(text, size, color=(0, 0, 0, 1), bold=False):
+    key = (text, round(size, 1), tuple(color), bold, i18n.LANG)
+    t = _tex_cache.get(key)
+    if t is None:
+        cl = CoreLabel(text=sh(text), font_name=font_for(text), font_size=size, bold=bold,
+                       color=color, halign='center')
+        cl.refresh()
+        t = cl.texture
+        if len(_tex_cache) > 400:
+            _tex_cache.clear()
+        _tex_cache[key] = t
+    return t
+
+
+def draw_text(cx, cy, text, size, maxw, color=T.INK, bold=False):
+    t = label_tex(text, size, color, bold)
+    if not t:
+        return
+    w, h = t.size
+    if w > maxw and w > 0:
+        k = maxw / w
+        w, h = w * k, h * k
+    Color(1, 1, 1, 1)
+    Rectangle(texture=t, pos=(cx - w / 2, cy - h / 2), size=(w, h))
+
+
+def blend(a, b, k):
+    return tuple(a[i] + (b[i] - a[i]) * k for i in range(4))
 
 
 class Cell(Widget):
+    """خانهٔ جدول: mode = on | off | stop | gone"""
+
     def __init__(self, app, med, day, **kw):
         super().__init__(**kw)
         self.app, self.med, self.day = app, med, day
         self.iso = L.d2s(day)
+        self.is_today = (day == app.today)
         self._p = (0, 0)
-        c = L.course(med, day)
-        if c == 'ended':
-            self.mode = 'stop'
-        elif c == 'before':
-            self.mode = 'blank'
-        elif L.scheduled(med, day, app.store.meds):
+        if not L.listed(med, day):
+            self.mode = 'stop' if L.manual_ended(med, day) else 'gone'
+        elif L.scheduled(med, day):
             self.mode = 'on'
         else:
             self.mode = 'off'
-        self.n = len(L.slots_for(med)) if self.mode == 'on' else 0
+        self.slots = L.slots_for(med) if self.mode == 'on' else []
         self.bind(pos=self.redraw, size=self.redraw)
 
     def redraw(self, *a):
@@ -250,42 +570,72 @@ class Cell(Widget):
             return
         style = self.app.store.settings.get('off', 'hatch')
         with self.canvas:
-            Color(*T.SURF2)
+            base = T.SURF2
+            if self.is_today and self.mode != 'stop':
+                base = blend(T.SURF2, T.TODAY, self.app.pulse)
+            Color(*base)
             Rectangle(pos=(x, y), size=(w, h))
             if self.mode == 'stop':
                 Color(*T.STOP)
                 Rectangle(pos=(x, y), size=(w, h))
+                draw_text(x + w / 2, y + h / 2, i18n.t('stop_cell'), sp(10), w - dp(6), T.WHITE, True)
             elif self.mode == 'off':
-                paint_off(x, y, w, h, style)
+                paint_off(x + dp(2), y + dp(2), w - dp(4), h - dp(4), style)
             elif self.mode == 'on':
                 self._draw_slots(style)
             Color(*T.LINE)
             Line(rectangle=(x, y, w, h), width=1)
+            if self.is_today:
+                Color(*blend(T.LINE, T.TODAY_EDGE, self.app.pulse))
+                Line(points=[x, y + h, x + w, y + h], width=dp(1.4))
+                Line(points=[x, y, x + w, y], width=dp(1.4))
 
     def _draw_slots(self, style):
-        dose = self.med['dose']
-        for i, r in enumerate(slot_rects(self.x, self.y, self.width, self.height, self.n)):
-            taken = self.app.store.is_taken(self.iso, self.med['id'], i)
-            use, off = dose_parts(dose, r)
+        pad = dp(2)
+        rects = slot_rects(self.x + pad, self.y + pad, self.width - 2 * pad,
+                           self.height - 2 * pad, len(self.slots))
+        now = self.app.now
+        nm = now.hour * 60 + now.minute
+        for i, (r, s) in enumerate(zip(rects, self.slots)):
+            taken = self.app.store.is_taken(self.med['id'], self.iso, i)
+            late = (self.is_today and not taken and s['time'] and L.to_min(s['time']) < nm)
+            use, off = dose_parts(s['dose'], r)
             for u in use:
                 Color(*(T.TAKEN if taken else T.ACCENT))
                 Rectangle(pos=(u[0], u[1]), size=(u[2], u[3]))
             for o in off:
-                paint_off(o[0], o[1], o[2], o[3], style)
+                paint_off(o[0] + 1, o[1] + 1, o[2] - 2, o[3] - 2, style)
             Color(*T.LINE_STRONG)
-            if dose != 'whole':
-                x, y, w, h = r
-                Line(points=[x + w / 2, y, x + w / 2, y + h], width=1)
-                if dose == 'three':
+            x, y, w, h = r
+            if s['dose'] != 'full':
+                if s['dose'] == 'half':
+                    Line(points=[x + w / 2, y, x + w / 2, y + h], width=1)
+                else:
+                    Line(points=[x + w / 2, y, x + w / 2, y + h], width=1)
                     Line(points=[x, y + h / 2, x + w, y + h / 2], width=1)
-            Line(rectangle=r, width=1)
+            Color(*(T.LATE if late else T.LINE_STRONG))
+            if late:
+                Line(rectangle=(x + 1, y + 1, w - 2, h - 2), width=dp(1.3),
+                     dash_length=dp(3), dash_offset=dp(2))
+            else:
+                Line(rectangle=r, width=1)
+            u0 = use[0]
+            tx, ty = u0[0] + u0[2] / 2, u0[1] + u0[3] / 2
+            size = sp(8.5) if w < dp(36) else sp(10)
+            ink = T.TAKEN_INK if taken else T.INK
+            lift = u0[3] * .14 if taken else 0
+            if s['time']:
+                a, b = i18n.fmt_time(s['time']).split(' ', 1)     # ساعت و ق.ظ/ب.ظ در دو خط جدا
+                draw_text(tx, ty + size * .65 + lift, a, size, u0[2] - dp(2), ink)
+                draw_text(tx, ty - size * .55 + lift, b, size, u0[2] - dp(2), ink)
+            else:
+                draw_text(tx, ty + lift, i18n.t('dose_n', i18n.num(i + 1)), size, u0[2] - dp(2), ink)
             if taken:
-                x, y, w, h = r
-                s = min(w, h) * 0.22
-                cx, cy = x + w / 2, y + h / 2
+                sz = min(u0[2], u0[3]) * 0.12
+                cy = u0[1] + u0[3] * .2
                 Color(*T.TAKEN_INK)
-                Line(points=[cx - s, cy, cx - s / 3, cy - s * .7, cx + s, cy + s * .8],
-                     width=dp(1.6))
+                Line(points=[tx - sz, cy, tx - sz / 3, cy - sz * .8, tx + sz, cy + sz * .9],
+                     width=dp(1.5))
 
     def on_touch_down(self, t):
         if self.mode == 'on' and self.collide_point(*t.pos):
@@ -303,253 +653,12 @@ class Cell(Widget):
         return super().on_touch_up(t)
 
     def _hit(self, pos):
-        for i, r in enumerate(slot_rects(self.x, self.y, self.width, self.height, self.n)):
+        pad = dp(2)
+        rects = slot_rects(self.x + pad, self.y + pad, self.width - 2 * pad,
+                           self.height - 2 * pad, len(self.slots))
+        for i, (r, s) in enumerate(zip(rects, self.slots)):
             if r[0] <= pos[0] <= r[0] + r[2] and r[1] <= pos[1] <= r[1] + r[3]:
-                use, _ = dose_parts(self.med['dose'], r)
-                if any(u[0] <= pos[0] <= u[0] + u[2] and u[1] <= pos[1] <= u[1] + u[3]
-                       for u in use):
-                    self.app.store.toggle(self.iso, self.med['id'], i)
-                    self.redraw()
+                use, _ = dose_parts(s['dose'], r)
+                if any(u[0] <= pos[0] <= u[0] + u[2] and u[1] <= pos[1] <= u[1] + u[3] for u in use):
+                    self.app.on_slot(self.med['id'], self.iso, i)
                 return
-
-
-# ---------------------------------------------------------------- فرم دارو
-class DoseIcon(Widget):
-    def __init__(self, dose, **kw):
-        super().__init__(**kw)
-        self.dose = dose
-        self.bind(pos=self.draw, size=self.draw)
-
-    def draw(self, *a):
-        self.canvas.clear()
-        cx, cy = self.center_x, self.center_y
-        r = min(self.width, self.height) / 2 - dp(3)
-        if r <= 2:
-            return
-        with self.canvas:
-            Color(*T.INK)
-            Line(circle=(cx, cy, r), width=dp(1.3))
-            if self.dose in ('half', 'three'):
-                Line(points=[cx, cy - r, cx, cy + r], width=dp(1.1))
-            if self.dose == 'three':
-                Line(points=[cx - r, cy, cx + r, cy], width=dp(1.1))
-
-
-class ToggleCard(ButtonBehavior, BoxLayout):
-    selected = BooleanProperty(False)
-
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.bind(pos=self._bg, size=self._bg, selected=self._bg)
-
-    def _bg(self, *a):
-        self.canvas.before.clear()
-        with self.canvas.before:
-            Color(*(T.ACCENT if self.selected else T.SURF2))
-            Rectangle(pos=self.pos, size=self.size)
-            if self.selected:
-                Color(*T.ACCENT_EDGE)
-                Line(rectangle=(self.x, self.y, self.width, self.height), width=1.2)
-
-
-class Choice(GridLayout):
-    """ردیف دکمه‌های انتخابی راست‌به‌چپ. options: [(key, متن)]"""
-
-    def __init__(self, options, value, cols=4, **kw):
-        n = len(options)
-        cols = min(cols, n)
-        rows = math.ceil(n / cols)
-        super().__init__(cols=cols, spacing=dp(4), size_hint_y=None,
-                         height=rows * dp(40) + (rows - 1) * dp(4), **kw)
-        self.value = value
-        self.on_change = None
-        self.btns = {}
-        order = []
-        for i in range(0, n, cols):
-            chunk = list(options[i:i + cols])
-            chunk += [None] * (cols - len(chunk))
-            order += chunk[::-1]
-        for o in order:
-            if o is None:
-                self.add_widget(Widget())
-                continue
-            b = SelBtn(ftext=o[1], font_size=sp(13))
-            b.selected = (o[0] == value)
-            b.bind(on_release=lambda _b, k=o[0]: self.set(k))
-            self.btns[o[0]] = b
-            self.add_widget(b)
-
-    def set(self, k):
-        self.value = k
-        for kk, b in self.btns.items():
-            b.selected = (kk == k)
-        if self.on_change:
-            self.on_change(k)
-
-
-class DoseChoice(BoxLayout):
-    def __init__(self, value, **kw):
-        super().__init__(spacing=dp(6), size_hint_y=None, height=dp(66), **kw)
-        self.value = value
-        self.cards = {}
-        for d in reversed(L.DOSES):      # راست: نیم، وسط: سه‌چهارم، چپ: کامل
-            card = ToggleCard(orientation='vertical', padding=dp(3))
-            card.add_widget(DoseIcon(d))
-            card.add_widget(FaLabel(ftext={'half': 'نیم', 'three': 'سه‌چهارم',
-                                           'whole': 'کامل'}[d],
-                                    halign='center', size_hint_y=None, height=dp(18),
-                                    font_size=sp(12)))
-            card.selected = (d == value)
-            card.bind(on_release=lambda _c, k=d: self.set(k))
-            self.cards[d] = card
-            self.add_widget(card)
-
-    def set(self, k):
-        self.value = k
-        for kk, c in self.cards.items():
-            c.selected = (kk == k)
-
-
-def _field(title, widget):
-    box = BoxLayout(orientation='vertical', size_hint_y=None, spacing=dp(3))
-    box.add_widget(FaLabel(ftext=title, size_hint_y=None, height=dp(20),
-                           font_size=sp(12), color=T.MUTED))
-    box.add_widget(widget)
-    box._h = dp(20) + dp(3) + widget.height
-    box.height = box._h
-    return box
-
-
-class MedForm(ModalView):
-    """فرم افزودن/ویرایش دارو. کلیک روی مداد همین فرم را کامل باز می‌کند."""
-
-    def __init__(self, med, is_new, on_save, on_delete, on_stop, **kw):
-        super().__init__(size_hint=(.94, .94), background='', background_color=(0, 0, 0, 0),
-                         overlay_color=(0, 0, 0, .45), **kw)
-        self.med, self.is_new = dict(med), is_new
-        self.on_save, self.on_delete, self.on_stop = on_save, on_delete, on_stop
-        root = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8))
-        with root.canvas.before:
-            Color(*T.SURF)
-            self._bg = Rectangle(pos=root.pos, size=root.size)
-        root.bind(pos=lambda *_: setattr(self._bg, 'pos', root.pos),
-                  size=lambda *_: setattr(self._bg, 'size', root.size))
-        root.add_widget(FaLabel(ftext='داروی جدید' if is_new else 'ویرایش دارو',
-                                size_hint_y=None, height=dp(30), font_size=sp(18), bold=True))
-        sv = ScrollView(do_scroll_x=False)
-        body = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
-        body.bind(minimum_height=body.setter('height'))
-        m = self.med
-
-        self.f_name = FaInput(hint='نام دارو')
-        self.f_name.ti.text = m['name']
-        body.add_widget(_field('نام دارو', self.f_name))
-
-        opts = [('every%d' % h, 'هر %d ساعت' % h) for h in L.EVERY] + \
-               [('daily', 'روزانه'), ('alt', 'یک روز درمیان'), ('weekly', 'هفتگی')]
-        cur = ('every%d' % m['every']) if m['kind'] == 'every' else m['kind']
-        self.f_kind = Choice([(k, fa_digits(t)) for k, t in opts], cur, cols=4)
-        self.f_kind.on_change = lambda k: self._cond()
-        body.add_widget(_field('برنامهٔ مصرف', self.f_kind))
-
-        self.f_dose = DoseChoice(m['dose'])
-        body.add_widget(_field('مقدار هر نوبت', self.f_dose))
-
-        self.f_time = TextInput(multiline=False, input_filter=_latin_filter, text=m['time'],
-                                hint_text='08:00', font_size=sp(15), size_hint_y=None,
-                                height=dp(44), halign='center', background_normal='',
-                                background_active='', background_color=T.SURF2,
-                                padding=[dp(10), dp(11)], input_type='number')
-        body.add_widget(_field('ساعت اولین مصرف (اختیاری)', self.f_time))
-
-        self.f_days = TextInput(multiline=False, input_filter='int',
-                                text=str(m['days']) if m['days'] else '',
-                                hint_text='—', font_size=sp(15), size_hint_y=None,
-                                height=dp(44), halign='center', background_normal='',
-                                background_active='', background_color=T.SURF2,
-                                padding=[dp(10), dp(11)], input_type='number')
-        body.add_widget(_field('تا چند روز مصرف شود؟ (اختیاری؛ بعد از آن خانه‌ها قرمز می‌شود)',
-                               self.f_days))
-
-        self.f_wd = Choice([(str(i), w) for i, w in enumerate(WEEKDAYS)], str(m['weekday']), cols=4)
-        self.w_wd = _field('روز هفته', self.f_wd)
-        body.add_widget(self.w_wd)
-
-        today = dt.date.today()
-        self._today = today
-        cur_a = 'auto'
-        if m.get('anchor'):
-            cur_a = 'today' if m['anchor'] == L.d2s(today) else (
-                'tomorrow' if m['anchor'] == L.d2s(today + dt.timedelta(days=1)) else 'keep')
-        ao = [('auto', 'خودکار'), ('today', 'از امروز'), ('tomorrow', 'از فردا')]
-        if cur_a == 'keep':
-            ao.append(('keep', 'تاریخ فعلی'))
-        self.f_anchor = Choice(ao, cur_a, cols=4)
-        self.w_anchor = _field('شروع روزهای مصرف', self.f_anchor)
-        body.add_widget(self.w_anchor)
-
-        sv.add_widget(body)
-        root.add_widget(sv)
-
-        row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
-        # RTL: ذخیره سمت راست
-        if not is_new:
-            row.add_widget(FaButton(ftext='حذف', background_color=T.SURF2, color=T.STOP,
-                                    on_release=lambda *_: self._del()))
-            stopped = bool(m.get('stopped'))
-            row.add_widget(FaButton(ftext='ادامهٔ مصرف' if stopped else 'توقف مصرف',
-                                    color=T.STOP if not stopped else T.INK,
-                                    on_release=lambda *_: self._stop()))
-        row.add_widget(FaButton(ftext='لغو', on_release=lambda *_: self.dismiss()))
-        row.add_widget(FaButton(ftext='ذخیره', background_color=T.TAKEN, color=T.TAKEN_INK,
-                                bold=True, on_release=lambda *_: self._save()))
-        root.add_widget(row)
-        self.add_widget(root)
-        self._cond()
-
-    def _cond(self):
-        k = self.f_kind.value
-        self._show(self.w_wd, k == 'weekly')
-        self._show(self.w_anchor, k == 'alt')
-
-    @staticmethod
-    def _show(w, on):
-        w.opacity = 1 if on else 0
-        w.disabled = not on
-        w.height = w._h if on else 0
-
-    def _save(self):
-        m = self.med
-        m['name'] = self.f_name.value.strip()
-        k = self.f_kind.value
-        if k.startswith('every'):
-            m['kind'], m['every'] = 'every', int(k[5:])
-        else:
-            m['kind'] = k
-        m['dose'] = self.f_dose.value
-        m['time'] = L.norm_time(self.f_time.text)
-        m['days'] = int(self.f_days.text) if self.f_days.text.strip().isdigit() else 0
-        m['weekday'] = int(self.f_wd.value)
-        a = self.f_anchor.value
-        if a == 'today':
-            m['anchor'] = L.d2s(self._today)
-        elif a == 'tomorrow':
-            m['anchor'] = L.d2s(self._today + dt.timedelta(days=1))
-        elif a == 'auto':
-            m['anchor'] = ''
-        if m['kind'] != 'alt' and a != 'keep':
-            m['anchor'] = ''
-        self.dismiss()
-        self.on_save(L.normalize(m))
-
-    def _del(self):
-        self.dismiss()
-        self.on_delete(self.med['id'])
-
-    def _stop(self):
-        self.dismiss()
-        self.on_stop(self.med['id'])
-
-
-def fa_digits(s):
-    return s
